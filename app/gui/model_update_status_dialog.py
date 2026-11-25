@@ -34,6 +34,12 @@ from app.gui.training_launcher import (
     WorkerOutputReader,
     launch_retraining_worker,
 )
+from core.services.deployment_liveness import (
+    DeploymentLiveness,
+    DeploymentLivenessReader,
+    DeploymentLivenessReport,
+    UnknownCause,
+)
 from tools.operator_job_control import (
     OperatorJobControlError,
     request_operator_job_cancel,
@@ -103,6 +109,36 @@ TASK_STEP_INDEX = {
     "yolo_train": 2,
     "yolo_evaluation": 3,
     "deploy": 4,
+}
+
+LIVENESS_NOTICE_STYLES = {
+    DeploymentLiveness.AWAITING_RELEASE: (
+        "background: #fff3cd; color: #7a4b00; border: 1px solid #f0c36d; "
+        "border-radius: 6px; padding: 8px 10px; font-weight: 600;"
+    ),
+    DeploymentLiveness.LIVE: (
+        "background: #edf7ed; color: #1e5e30; border: 1px solid #7bc47f; "
+        "border-radius: 6px; padding: 8px 10px;"
+    ),
+    DeploymentLiveness.NO_ACTIVE_RELEASE: (
+        "background: #eef6ff; color: #245b8f; border: 1px solid #c7ddf2; "
+        "border-radius: 6px; padding: 8px 10px;"
+    ),
+    DeploymentLiveness.UNKNOWN: (
+        "background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; "
+        "border-radius: 6px; padding: 8px 10px;"
+    ),
+}
+
+# Same wash as the other "needs a person" states, so the row stops reading as done.
+AWAITING_RELEASE_ROW_COLOR = "#fff3cd"
+
+UNKNOWN_LIVENESS_REASONS = {
+    UnknownCause.INVALID_TARGET: ("產品或區域名稱無效", "the product or area name is invalid"),
+    UnknownCause.NOT_DEPLOYED: ("找不到這個產品的部署紀錄", "no deployment record was found for this target"),
+    UnknownCause.MANIFEST_UNREADABLE: ("部署紀錄無法讀取", "the deployment record cannot be read"),
+    UnknownCause.RELEASE_UNREADABLE: ("啟用中的發版無法通過驗證", "the active release failed verification"),
+    UnknownCause.RELEASE_WITHOUT_YOLO: ("啟用中的發版沒有 YOLO 模型", "the active release has no YOLO model"),
 }
 
 JOB_ROLE = Qt.UserRole
@@ -352,10 +388,18 @@ class ModelUpdateStatusDialog(QDialog):
         selected_area: str | None = None,
         background_refresh: bool = False,
         embedded: bool = False,
+        liveness_reader: DeploymentLivenessReader | None = None,
         parent=None,
     ) -> None:
+        """Build the view.
+
+        ``liveness_reader`` tells a deployed job apart from a live one. Without
+        it the view cannot know which model the line runs, so it shows no
+        liveness notice rather than guessing; production hosts pass one.
+        """
         super().__init__(parent)
         self.data_root = Path(data_root).expanduser().resolve()
+        self._liveness_reader = liveness_reader
         self.language = language
         self.initial_product = selected_product or ""
         self.initial_area = selected_area or ""
@@ -577,6 +621,12 @@ class ModelUpdateStatusDialog(QDialog):
             "QProgressBar::chunk { background: #7bc47f; border-radius: 5px; }"
         )
         panel_layout.addWidget(self.workflow_progress)
+
+        self.liveness_label = QLabel()
+        self.liveness_label.setObjectName("deploymentLivenessNotice")
+        self.liveness_label.setWordWrap(True)
+        self.liveness_label.setVisible(False)
+        panel_layout.addWidget(self.liveness_label)
         self._clear_workflow_panel()
         return panel
 
@@ -733,12 +783,14 @@ class ModelUpdateStatusDialog(QDialog):
                 (preferred_index // JOB_PAGE_SIZE) + 1
             ) * JOB_PAGE_SIZE
         rendered = visible[: self._render_limit]
+        latest_deployments = self._latest_deployment_ids()
         self.table.setRowCount(0)
         for job in rendered:
             row = self.table.rowCount()
             self.table.insertRow(row)
+            liveness = self._deployment_liveness_for(job, latest_deployments)
             values = [
-                self._state_label(job.state),
+                (self._liveness_state_label(liveness) if liveness else "") or self._state_label(job.state),
                 job.batch_version or self._text("舊任務（未命名）", "Legacy (unnamed)"),
                 job.product or "—",
                 job.area or "—",
@@ -750,7 +802,8 @@ class ModelUpdateStatusDialog(QDialog):
                 job.message or "—",
                 job.job_id,
             ]
-            color = QColor(STATE_COLORS.get(job.state, "#ffffff"))
+            awaiting = liveness is not None and liveness.liveness is DeploymentLiveness.AWAITING_RELEASE
+            color = QColor(AWAITING_RELEASE_ROW_COLOR if awaiting else STATE_COLORS.get(job.state, "#ffffff"))
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 item.setData(JOB_ROLE, job)
@@ -805,6 +858,7 @@ class ModelUpdateStatusDialog(QDialog):
             self.details_label.setText(self._text("尚無模型更新紀錄。", "No model update jobs."))
             return
         self._render_workflow(job)
+        self._render_deployment_liveness(job)
         can_resume = (
             job.state in RESUMABLE_JOB_STATES
             and job.job_id not in self._resume_requested_job_ids
@@ -1047,6 +1101,7 @@ class ModelUpdateStatusDialog(QDialog):
         self.workflow_state_label.setText(self._text("尚未選擇模型更新工作", "No model update selected"))
         self.workflow_target_label.setText("—")
         self.workflow_progress.setValue(0)
+        self.liveness_label.setVisible(False)
         for label in self.workflow_step_labels:
             label.setStyleSheet(
                 "background: #eef2f6; color: #6b7280; "
@@ -1092,6 +1147,89 @@ class ModelUpdateStatusDialog(QDialog):
                     "border: 1px solid #d9e2ec; border-radius: 6px;"
                 )
             label.setStyleSheet(style)
+
+    def _render_deployment_liveness(self, job: ModelUpdateJob) -> None:
+        """Say whether the line runs what this job deployed.
+
+        "Deployed" alone read as "live", but a scope with an active inspection
+        release keeps inspecting with the model that release pins until a new
+        release is activated. The notice names both versions so it stays true
+        however the station got there.
+        """
+        report = self._deployment_liveness_for(job, self._latest_deployment_ids())
+        if report is None:
+            self.liveness_label.setVisible(False)
+            return
+        state_label = self._liveness_state_label(report)
+        if state_label:
+            self.workflow_state_label.setText(state_label)
+        self.liveness_label.setText(self._liveness_notice(report))
+        self.liveness_label.setStyleSheet(
+            f"QLabel#deploymentLivenessNotice {{ {LIVENESS_NOTICE_STYLES[report.liveness]} }}"
+        )
+        self.liveness_label.setVisible(True)
+
+    def _deployment_liveness_for(
+        self, job: ModelUpdateJob, latest_deployments: frozenset[str]
+    ) -> DeploymentLivenessReport | None:
+        if self._liveness_reader is None or job.state != "deployed":
+            return None
+        if job.job_id not in latest_deployments:
+            # Older deployments are history. What the line runs now can only
+            # be pinned on the newest deploy for the target.
+            return None
+        return self._liveness_reader.read(job.product, job.area)
+
+    def _latest_deployment_ids(self) -> frozenset[str]:
+        newest: dict[tuple[str, str], ModelUpdateJob] = {}
+        for job in self.jobs:
+            if job.state != "deployed":
+                continue
+            current = newest.get((job.product, job.area))
+            if current is None or _sort_timestamp(job.updated_at) > _sort_timestamp(current.updated_at):
+                newest[(job.product, job.area)] = job
+        return frozenset(job.job_id for job in newest.values())
+
+    def _liveness_state_label(self, report: DeploymentLivenessReport) -> str:
+        """Return the label that replaces "deployed", or "" to keep it."""
+        if report.liveness is DeploymentLiveness.AWAITING_RELEASE:
+            return self._text("已部署，尚未上線", "Deployed, not live yet")
+        if report.liveness is DeploymentLiveness.LIVE:
+            return self._text("部署完成，產線使用中", "Deployed and live")
+        return ""
+
+    def _liveness_notice(self, report: DeploymentLivenessReport) -> str:
+        deployed = report.deployed.version if report.deployed else "—"
+        pinned = report.pinned.version if report.pinned else "—"
+        release = report.release_display_version or "—"
+        if report.liveness is DeploymentLiveness.AWAITING_RELEASE:
+            return self._text(
+                f"站上已部署 yolo v{deployed}，但產線仍使用發版 {release}（yolo v{pinned}）。"
+                f"到「工程控制台 → 版本與上線」建立並啟用包含 v{deployed} 的發版後，產線才會切換。",
+                f"yolo v{deployed} is deployed on this station, but the line still runs release "
+                f"{release} (yolo v{pinned}). The line switches only after a release containing "
+                f"v{deployed} is created and activated in Engineering Console → Versions & Deployment.",
+            )
+        if report.liveness is DeploymentLiveness.LIVE:
+            return self._text(
+                f"產線正在使用 yolo v{deployed}（發版 {release}）。",
+                f"The line is running yolo v{deployed} (release {release}).",
+            )
+        if report.liveness is DeploymentLiveness.NO_ACTIVE_RELEASE:
+            return self._text(
+                f"這個產品沒有啟用中的發版，下一次檢測會直接載入站上部署的 yolo v{deployed}。",
+                f"No inspection release is active for this target, so the next inspection "
+                f"loads the deployed yolo v{deployed}.",
+            )
+        known_reason = (
+            UNKNOWN_LIVENESS_REASONS.get(report.unknown_cause) if report.unknown_cause else None
+        )
+        zh_reason, en_reason = known_reason or ("原因不明", "the reason is unknown")
+        return self._text(
+            f"無法確認產線是否已使用新模型：{zh_reason}。請到「工程控制台 → 版本與上線」確認產線目前的版本。",
+            f"Cannot confirm whether the line runs the new model: {en_reason}. Check the current "
+            f"version in Engineering Console → Versions & Deployment.",
+        )
 
     def _shutdown_refresh(self) -> None:
         self._closed = True
@@ -1192,6 +1330,11 @@ def _parse_datetime(value: Any) -> datetime | None:
 
 def _format_datetime(value: datetime | None) -> str:
     return value.astimezone().strftime("%Y-%m-%d %H:%M:%S") if value else "—"
+
+
+def _sort_timestamp(value: datetime | None) -> float:
+    """Order jobs by update time; a naive and an aware time still compare."""
+    return value.timestamp() if value else float("-inf")
 
 
 def operator_process_is_active(job: ModelUpdateJob) -> bool:

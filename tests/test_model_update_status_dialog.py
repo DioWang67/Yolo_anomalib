@@ -11,6 +11,12 @@ from app.gui.model_update_status_dialog import (
     load_model_update_jobs,
     workflow_step_index,
 )
+from core.services.deployment_liveness import (
+    DeploymentLiveness,
+    DeploymentLivenessReport,
+    ModelIdentity,
+    UnknownCause,
+)
 from tools.retraining_workspaces import create_retraining_workspace
 
 
@@ -539,3 +545,124 @@ def test_background_history_refresh_does_not_block_dialog_creation(
     assert creation_seconds < 0.2
     assert dialog.jobs == []
     qtbot.waitUntil(lambda: len(dialog.jobs) == 1, timeout=3000)
+
+
+class _LivenessReader:
+    """Return one fixed report and record which targets were asked about."""
+
+    def __init__(self, report: DeploymentLivenessReport) -> None:
+        self.report = report
+        self.calls: list[tuple[str, str]] = []
+
+    def read(self, product: str, area: str) -> DeploymentLivenessReport:
+        self.calls.append((product, area))
+        return self.report
+
+
+_AWAITING = DeploymentLivenessReport(
+    DeploymentLiveness.AWAITING_RELEASE,
+    deployed=ModelIdentity("1.0.7", "1" * 64),
+    pinned=ModelIdentity("1.0.6", "2" * 64),
+    release_display_version="inspection-v1.0.10",
+)
+
+
+def _select_job(dialog: ModelUpdateStatusDialog, job_id: str) -> None:
+    for row in range(dialog.table.rowCount()):
+        if dialog.table.item(row, 10).text() == job_id:
+            dialog.table.selectRow(row)
+            return
+    raise AssertionError(f"job {job_id} is not listed")
+
+
+def test_deployed_job_masked_by_active_release_says_not_live(tmp_path: Path, qtbot) -> None:
+    data_root = tmp_path / "data"
+    _write_job(data_root, "job-done", state="deployed", status_values={"progress": 100})
+    reader = _LivenessReader(_AWAITING)
+    dialog = ModelUpdateStatusDialog(data_root=data_root, language="zh_TW", liveness_reader=reader)
+    qtbot.addWidget(dialog)
+
+    assert dialog.workflow_state_label.text() == "已部署，尚未上線"
+    assert dialog.table.item(0, 0).text() == "已部署，尚未上線"
+    assert not dialog.liveness_label.isHidden()
+    notice = dialog.liveness_label.text()
+    assert "產線仍使用發版 inspection-v1.0.10（yolo v1.0.6）" in notice
+    assert "v1.0.7" in notice
+    assert "工程控制台 → 版本與上線" in notice
+    assert reader.calls[-1] == ("Cable1", "A")
+
+
+def test_live_deploy_is_confirmed_in_english(tmp_path: Path, qtbot) -> None:
+    data_root = tmp_path / "data"
+    _write_job(data_root, "job-done", state="deployed")
+    live = DeploymentLivenessReport(
+        DeploymentLiveness.LIVE,
+        deployed=ModelIdentity("1.0.7", "1" * 64),
+        pinned=ModelIdentity("1.0.7", "1" * 64),
+        release_display_version="inspection-v1.0.11",
+    )
+    dialog = ModelUpdateStatusDialog(data_root=data_root, language="en", liveness_reader=_LivenessReader(live))
+    qtbot.addWidget(dialog)
+
+    assert dialog.workflow_state_label.text() == "Deployed and live"
+    assert dialog.liveness_label.text() == "The line is running yolo v1.0.7 (release inspection-v1.0.11)."
+
+
+def test_unknown_liveness_keeps_the_deployed_label_and_explains(tmp_path: Path, qtbot) -> None:
+    data_root = tmp_path / "data"
+    _write_job(data_root, "job-done", state="deployed")
+    unknown = DeploymentLivenessReport(
+        DeploymentLiveness.UNKNOWN, unknown_cause=UnknownCause.RELEASE_UNREADABLE
+    )
+    dialog = ModelUpdateStatusDialog(
+        data_root=data_root, language="zh_TW", liveness_reader=_LivenessReader(unknown)
+    )
+    qtbot.addWidget(dialog)
+
+    assert dialog.workflow_state_label.text() == "部署完成"
+    assert "無法確認" in dialog.liveness_label.text()
+    assert "啟用中的發版無法通過驗證" in dialog.liveness_label.text()
+
+
+def test_only_the_newest_deploy_for_a_target_speaks_for_the_line(tmp_path: Path, qtbot) -> None:
+    data_root = tmp_path / "data"
+    _write_job(data_root, "job-old", state="deployed", status_values={"updated_at": "2026-07-15T10:05:00+08:00"})
+    _write_job(data_root, "job-new", state="deployed", status_values={"updated_at": "2026-11-25T11:03:00+08:00"})
+    reader = _LivenessReader(_AWAITING)
+    dialog = ModelUpdateStatusDialog(data_root=data_root, language="zh_TW", liveness_reader=reader)
+    qtbot.addWidget(dialog)
+
+    table_states = {
+        dialog.table.item(row, 10).text(): dialog.table.item(row, 0).text()
+        for row in range(dialog.table.rowCount())
+    }
+    assert table_states == {"job-old": "部署完成", "job-new": "已部署，尚未上線"}
+
+    _select_job(dialog, "job-old")
+    assert dialog.liveness_label.isHidden()
+    assert dialog.workflow_state_label.text() == "部署完成"
+
+    _select_job(dialog, "job-new")
+    assert not dialog.liveness_label.isHidden()
+    assert dialog.workflow_state_label.text() == "已部署，尚未上線"
+
+
+def test_jobs_still_running_are_not_checked_for_liveness(tmp_path: Path, qtbot) -> None:
+    data_root = tmp_path / "data"
+    _write_job(data_root, "job-training", state="training")
+    reader = _LivenessReader(_AWAITING)
+    dialog = ModelUpdateStatusDialog(data_root=data_root, language="zh_TW", liveness_reader=reader)
+    qtbot.addWidget(dialog)
+
+    assert dialog.liveness_label.isHidden()
+    assert reader.calls == []
+
+
+def test_without_a_reader_the_view_does_not_guess(tmp_path: Path, qtbot) -> None:
+    data_root = tmp_path / "data"
+    _write_job(data_root, "job-done", state="deployed")
+    dialog = ModelUpdateStatusDialog(data_root=data_root, language="zh_TW")
+    qtbot.addWidget(dialog)
+
+    assert dialog.workflow_state_label.text() == "部署完成"
+    assert dialog.liveness_label.isHidden()

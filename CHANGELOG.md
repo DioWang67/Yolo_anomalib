@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- The retraining progress view says whether a deployed retrain is actually
+  live. A target with an active inspection release keeps inspecting with the
+  model that release pins, so on Cable1/A a deploy that passed every gate
+  used to show "部署完成" while the line kept running the previous model. The
+  newest deployed job per target now reads 「已部署，尚未上線」 with both
+  versions and where to activate a release. It reads 「部署完成，產線使用中」
+  when the release pins the deployed weights. Weights are compared by
+  SHA-256 (`core/services/deployment_liveness.py`). When the station state
+  cannot be read, the view says it cannot confirm and never claims "live".
+
 ### Changed
 - The ML stack moved together with the training project (2026-10): Python
   3.11, torch 2.13.0 / torchvision 0.28.0, lightning 2.6.6, anomalib 1.2.0 ->

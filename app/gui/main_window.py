@@ -813,12 +813,16 @@ class DetectionSystemGUI(
         page = self._training_workspace_page
         if page is None:
             from app.gui.training_workspace_page import TrainingWorkspacePage
+            from core.services.deployment_liveness import DeploymentLivenessReader
             from core.workspace import load_workspace_paths
 
             paths = load_workspace_paths()
             page = TrainingWorkspacePage(
                 data_root=paths.training_data,
                 language=self.current_language,
+                liveness_reader=DeploymentLivenessReader.for_station(
+                    paths.inference_models, paths.station_data
+                ),
                 parent=self.workspace_stack,
             )
             page.back_to_inspection_requested.connect(

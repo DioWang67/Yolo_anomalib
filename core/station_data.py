@@ -7,12 +7,14 @@ from pathlib import Path
 
 from core.workspace import WorkspacePaths, load_workspace_paths
 
+INSPECTION_RELEASES_DIRNAME = ".inspection_releases"
+
 _MUTABLE_TOP_LEVEL_NAMES = frozenset(
     {
         ".color_baselines",
         ".color_profiles",
         ".color_revisions",
-        ".inspection_releases",
+        INSPECTION_RELEASES_DIRNAME,
         ".processing_runs",
         ".review_repairs",
         "acceptance",
@@ -106,6 +108,11 @@ class InferencePathContract:
     project_root: Path
 
 
+def inspection_releases_dir(station_data_root: str | Path) -> Path:
+    """Where a station keeps its inspection releases and active pointers."""
+    return Path(station_data_root) / INSPECTION_RELEASES_DIRNAME
+
+
 def station_data_paths_from_workspace(workspace: WorkspacePaths) -> StationDataPaths:
     root = workspace.station_data.resolve()
     return StationDataPaths(
@@ -121,7 +128,7 @@ def station_data_paths_from_workspace(workspace: WorkspacePaths) -> StationDataP
         color_preflight=root / ".color_preflight",
         color_profiles=root / ".color_profiles",
         color_revisions=root / ".color_revisions",
-        inspection_releases=root / ".inspection_releases",
+        inspection_releases=inspection_releases_dir(root),
         processing_runs=root / ".processing_runs",
         review_repairs=root / ".review_repairs",
         review_root=root,

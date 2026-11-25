@@ -38,6 +38,7 @@ from PyQt5.QtWidgets import (
 
 from app.gui.i18n import normalize_language, tr
 from app.gui.model_update_status_dialog import ModelUpdateStatusDialog
+from core.services.deployment_liveness import DeploymentLivenessReader
 
 
 class TrainingWorkspacePage(QWidget):
@@ -50,10 +51,12 @@ class TrainingWorkspacePage(QWidget):
         *,
         data_root: str | Path,
         language: str = "zh",
+        liveness_reader: DeploymentLivenessReader | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._data_root = Path(data_root).expanduser().resolve()
+        self._liveness_reader = liveness_reader
         self._language = normalize_language(language)
         self._product = ""
         self._area = ""
@@ -147,6 +150,7 @@ class TrainingWorkspacePage(QWidget):
             selected_area=self._area or None,
             background_refresh=True,
             embedded=True,
+            liveness_reader=self._liveness_reader,
             parent=self,
         )
         self._status_view = view

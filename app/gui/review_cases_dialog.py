@@ -4487,6 +4487,7 @@ class ReviewCasesDialog(QDialog):
     def _open_update_progress(self) -> None:
         """Show progress in the current workspace without blocking navigation."""
         from app.gui.model_update_status_dialog import ModelUpdateStatusDialog
+        from core.services.deployment_liveness import DeploymentLivenessReader
 
         dialog = ModelUpdateStatusDialog(
             data_root=self.training_data_dir,
@@ -4495,6 +4496,9 @@ class ReviewCasesDialog(QDialog):
             selected_area=self.area,
             background_refresh=True,
             embedded=self._embedded,
+            liveness_reader=DeploymentLivenessReader.for_station(
+                self.inference_models_dir, self.inference_station_data_dir
+            ),
             parent=self,
         )
         if self._embedded:
