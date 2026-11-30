@@ -65,3 +65,7 @@ def test_application_theme_installs_font_families_and_sheet_idempotently(qapp) -
     assert qapp.styleSheet() == sheet
     assert qapp.font().families() == list(theme.FONT_FAMILIES)
     assert theme.PRIMARY in sheet
+
+
+def test_image_backdrop_caption_is_readable() -> None:
+    assert _contrast(theme.IMAGE_BACKDROP_TEXT, theme.IMAGE_BACKDROP) >= 4.5

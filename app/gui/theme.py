@@ -37,6 +37,13 @@ SURFACE = "#FFFFFF"
 BORDER = "#D9DCE1"
 BORDER_STRONG = "#B2B2B2"
 IMAGE_STAGE = "#E4E6EA"
+# Where an engineer scrutinises an image (review, acceptance, the calibration
+# preview) the backdrop is dark, so the image's own contrast reads first. The
+# inspection screen keeps the light IMAGE_STAGE: there the verdict, not the
+# image, is the point.
+IMAGE_BACKDROP = "#1F2228"
+IMAGE_BACKDROP_TEXT = AUX_GREY  # 7.5:1 on the backdrop
+IMAGE_BACKDROP_BORDER = "#3A3F47"
 DISABLED_FILL = "#E6E8EB"
 DISABLED_TEXT = "#9A9A9A"
 

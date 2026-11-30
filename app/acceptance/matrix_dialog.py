@@ -650,7 +650,7 @@ class AcceptanceMatrixDialog(QDialog):
                     or (column == COLUMN_ERRORS and metrics.errors > 0)
                     or (column == COLUMN_STATUS and combination.error)
                 ):
-                    item.setForeground(Qt.red)
+                    item.setForeground(QColor(theme.NG.on_soft))
                 self.result_table.setItem(row, column, item)
         self.result_table.resizeColumnsToContents()
         self.result_table.horizontalHeader().setStretchLastSection(True)

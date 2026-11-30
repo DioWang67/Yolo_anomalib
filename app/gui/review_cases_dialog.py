@@ -2355,7 +2355,9 @@ class ReviewCasesDialog(QDialog):
         label = QLabel(title)
         label.setAlignment(Qt.AlignCenter)
         label.setMinimumSize(280, 240)
-        label.setStyleSheet("QLabel { background: #202124; color: white; }")
+        label.setStyleSheet(
+            f"QLabel {{ background: {theme.IMAGE_BACKDROP}; color: {theme.IMAGE_BACKDROP_TEXT}; }}"
+        )
         return label
 
     def _show_current(self) -> None:

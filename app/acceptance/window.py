@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 from PyQt5.QtCore import Qt, QThread, pyqtSignal
-from PyQt5.QtGui import QBrush, QImage, QPixmap, QStandardItemModel
+from PyQt5.QtGui import QBrush, QColor, QImage, QPixmap, QStandardItemModel
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -18,7 +18,6 @@ from PyQt5.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFormLayout,
-    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -39,6 +38,7 @@ from PyQt5.QtWidgets import (
 )
 
 from app.acceptance.matrix_dialog import AcceptanceMatrixDialog
+from app.gui import theme
 from core.services.acceptance_artifacts import (
     AcceptanceArtifactBundle,
     AcceptanceArtifactError,
@@ -129,8 +129,15 @@ class ScaledImageLabel(QLabel):
         self._empty_text = empty_text
         self.setAlignment(Qt.AlignCenter)
         self.setMinimumSize(360, 300)
-        self.setFrameShape(QFrame.StyledPanel)
-        self.setStyleSheet("background: #161a20; color: #aeb6c2;")
+        # The border comes from the sheet, not setFrameShape(StyledPanel): with
+        # a styled frame Qt left the sheet's background unpainted whenever the
+        # label held text instead of a pixmap, so an empty pane showed white.
+        self.setStyleSheet(
+            "QLabel {"
+            f"background: {theme.IMAGE_BACKDROP}; color: {theme.IMAGE_BACKDROP_TEXT};"
+            f"border: 1px solid {theme.IMAGE_BACKDROP_BORDER};"
+            "}"
+        )
 
     def set_source(self, pixmap: QPixmap | None, *, empty_text: str = "") -> None:
         """Show ``pixmap``, or ``empty_text`` explaining why there is none."""
@@ -364,9 +371,7 @@ class ModelAcceptanceWindow(QMainWindow):
         self.compare_button = QPushButton("比較最新快照")
         self.backup_button = QPushButton("匯出備份 ZIP")
         self.matrix_button = QPushButton("YOLO × 顏色組合測試")
-        self.matrix_button.setStyleSheet(
-            "QPushButton { background: #006f5f; color: white; }"
-        )
+        self.matrix_button.setObjectName("primaryAction")
         for button in (
             self.add_files_button,
             self.add_folder_button,
@@ -492,9 +497,15 @@ class ModelAcceptanceWindow(QMainWindow):
 
         decision_row = QHBoxLayout()
         self.confirm_ok_button = QPushButton("確認實際 OK")
-        self.confirm_ok_button.setStyleSheet("QPushButton { background: #197a45; color: white; padding: 10px; }")
+        # The truth buttons carry their verdict's colour, as the review
+        # triage's pass / fail buttons do; neither is "the primary action".
+        self.confirm_ok_button.setStyleSheet(
+            f"QPushButton {{ background: {theme.OK.on_soft}; color: white; padding: 10px; border: 0; }}"
+        )
         self.confirm_ng_button = QPushButton("確認實際 NG")
-        self.confirm_ng_button.setStyleSheet("QPushButton { background: #a83b3b; color: white; padding: 10px; }")
+        self.confirm_ng_button.setStyleSheet(
+            f"QPushButton {{ background: {theme.NG.fill}; color: {theme.NG.on_fill}; padding: 10px; border: 0; }}"
+        )
         decision_row.addWidget(self.confirm_ok_button)
         decision_row.addWidget(self.confirm_ng_button)
         layout.addLayout(decision_row)
@@ -842,7 +853,7 @@ class ModelAcceptanceWindow(QMainWindow):
             for column, value in enumerate(values):
                 item = QTableWidgetItem(str(value))
                 if column == 5 and value == "FAIL":
-                    item.setForeground(Qt.red)
+                    item.setForeground(QColor(theme.NG.on_soft))
                 self.color_table.setItem(row, column, item)
         self.color_table.resizeColumnsToContents()
 
@@ -1356,15 +1367,16 @@ def _paint_sample_item(item: QListWidgetItem, record: AcceptanceRecord) -> None:
     machine = record.machine_status or "未推論"
     item.setText(f"{record.sample_id}\n人工 {truth}｜模型 {machine}")
     if record.machine_status == "ERROR":
-        item.setForeground(Qt.darkRed)
+        # A system fault, not a verdict: the lamp's 系統異常 tone.
+        item.setForeground(QColor(theme.WARN.on_soft))
     elif (
         record.review_status == "confirmed"
         and record.machine_status
         and record.expected_verdict != record.machine_status
     ):
-        item.setForeground(Qt.red)
+        item.setForeground(QColor(theme.NG.on_soft))
     elif record.review_status == "confirmed":
-        item.setForeground(Qt.darkGreen)
+        item.setForeground(QColor(theme.OK.on_soft))
     else:
         # Reset explicitly: a reused row keeps the brush from its previous
         # verdict, so an ERROR that reruns to OK would stay dark red.

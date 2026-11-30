@@ -158,13 +158,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   status markers, training-route categories, the DUP purple, image backdrops
   and golden-sample overlays. `tests/test_gui_colour_tokens.py` fails on any
   new literal colour outside the theme unless it is listed there with its
-  reason. The model-acceptance window keeps its own dark theme for now
-  (marked DEBT in that test).
+  reason, and on Qt's full-saturation named colours (`Qt.red`, `Qt.green`...).
+- The model-acceptance window joins the theme. Launched on its own
+  (`start_model_acceptance.bat`) it now installs the CIS font and sheet, where
+  every label used to fall back to 新細明體; its combination-test button is the
+  primary action, the truth buttons carry the OK / NG colours, and its list
+  and tables use the theme's OK / NG / warning text instead of `Qt.red` and
+  `Qt.darkGreen`. Image panes in review, acceptance and the calibration
+  preview share one dark backdrop token (`IMAGE_BACKDROP`); the review list's
+  pure green / red row fills became the soft OK / NG tints.
 - The inspection records page reads OK / NG like the inspection screen; both
   FAIL flavours read NG, and the yield line reads OK / (OK + NG). Records and
   the Excel export keep PASS / FAIL / ERROR.
 
 ### Fixed
+- The acceptance window's model-result pane showed white instead of the
+  image backdrop whenever it held a message rather than a picture: with a
+  `StyledPanel` frame Qt left the stylesheet background unpainted. The border
+  now comes from the stylesheet.
 - A refused Auto Mode start (no camera, no system, controller refused) or a
   camera loss during Auto Mode unchecked the box with signals blocked, which
   skipped the unlock of the product, area and model selectors. The operator

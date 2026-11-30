@@ -158,7 +158,8 @@ class CalibrationDialog(QDialog):
         self._preview_label.setMinimumSize(_PREVIEW_MIN_WIDTH, _PREVIEW_MIN_HEIGHT)
         self._preview_label.setAlignment(Qt.AlignCenter)
         self._preview_label.setStyleSheet(
-            "background-color: #111827; color: #9ca3af; border: 1px solid #374151;"
+            f"background-color: {theme.IMAGE_BACKDROP}; color: {theme.IMAGE_BACKDROP_TEXT}; "
+            f"border: 1px solid {theme.IMAGE_BACKDROP_BORDER};"
         )
         self._preview_label.setText(self._t("calib_preview_waiting"))
         layout.addWidget(self._preview_label)

@@ -20,11 +20,6 @@ HEX = re.compile(r"#[0-9A-Fa-f]{6}\b")
 ALWAYS_ALLOWED = {"#FFFFFF", "#000000"}
 
 ALLOWED: dict[str, set[str]] = {
-    # DEBT: the model-acceptance tool still runs its own dark theme; moving
-    # it onto the CIS tokens needs a visual pass of the whole window.
-    "app/acceptance/window.py": {"#006F5F", "#161A20", "#197A45", "#A83B3B", "#AEB6C2"},
-    # Live camera preview backdrop.
-    "app/gui/calibration_dialog.py": {"#111827", "#374151", "#9CA3AF"},
     # Swatches for the physical wire colours the preflight compares.
     "app/gui/color_preflight_dialog.py": {
         "#1E8449",
@@ -40,12 +35,11 @@ ALLOWED: dict[str, set[str]] = {
     },
     # Golden-sample drawing overlays.
     "app/gui/golden_sample_view.py": {"#00E5FF", "#66788A"},
-    # One hue per review label (ACTION_COLORS), the image backdrop, and the
-    # DUP purple the operator manual names.
+    # One hue per review label (ACTION_COLORS) and the DUP purple the
+    # operator manual names.
     "app/gui/review_cases_dialog.py": {
         "#00796B",
         "#1565C0",
-        "#202124",
         "#237A3B",
         "#326B85",
         "#5F6368",
@@ -59,7 +53,7 @@ ALLOWED: dict[str, set[str]] = {
     },
     # Image-load status markers (loading / missing / denied / unsupported / corrupt).
     "app/gui/review_selection_gallery.py": {"#7C3AED", "#991B1B", "#B91C1C", "#D0D5DD", "#DC2626", "#F59E0B"},
-    "app/gui/review_workspace.py": {"#202124", "#7C3AED", "#991B1B", "#B91C1C", "#D0D5DD", "#DC2626", "#F59E0B"},
+    "app/gui/review_workspace.py": {"#7C3AED", "#991B1B", "#B91C1C", "#D0D5DD", "#DC2626", "#F59E0B"},
     # Training-route categories (direct / annotation / colour / hold) and DUP purple.
     "app/gui/training_batch_dialog.py": {
         "#00796B",
@@ -98,6 +92,44 @@ def test_gui_chrome_colours_come_from_the_theme() -> None:
         "Hard-coded colours outside app/gui/theme.py; use a theme token, or list a "
         f"data colour in ALLOWED with its reason: {offenders}"
     )
+
+
+# Qt's named colours are full-saturation primaries (Qt.green is #00FF00) and
+# bypass the hex check above; review rows painted Qt.green made their own
+# text unreadable. white / black / transparent stay allowed.
+QT_NAMED_COLOURS = {
+    "red",
+    "darkRed",
+    "green",
+    "darkGreen",
+    "blue",
+    "darkBlue",
+    "cyan",
+    "darkCyan",
+    "magenta",
+    "darkMagenta",
+    "yellow",
+    "darkYellow",
+    "gray",
+    "darkGray",
+    "lightGray",
+}
+
+
+def test_gui_does_not_use_qt_named_colours() -> None:
+    offenders: list[str] = []
+    for path in sorted((ROOT / "app").rglob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        tokens = [
+            token
+            for token in tokenize.generate_tokens(io.StringIO(source).readline)
+            if token.type not in {tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT}
+        ]
+        for first, dot, name in zip(tokens, tokens[1:], tokens[2:], strict=False):
+            if first.string == "Qt" and dot.string == "." and name.string in QT_NAMED_COLOURS:
+                offenders.append(f"{path.relative_to(ROOT).as_posix()}:{name.start[0]} Qt.{name.string}")
+
+    assert not offenders, f"Use a theme tone instead of Qt's named colours: {offenders}"
 
 
 def test_the_allowlist_does_not_outlive_its_colours() -> None:
