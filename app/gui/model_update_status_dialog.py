@@ -211,6 +211,10 @@ class ModelUpdateJob:
     imgsz: int = 0
     position_training_mode: str = "auto"
     position_activation: str = "preserve"
+    #: Recorded by the training side when the job reaches "deployed" and the
+    #: station's manifest is this job's; empty for older jobs.
+    deployed_version: str = ""
+    deployed_weight_sha256: str = ""
 
 
 def workflow_step_index(state: str, current_task: str = "") -> int:
@@ -220,6 +224,11 @@ def workflow_step_index(state: str, current_task: str = "") -> int:
     if normalized_state in {"failed", "cancelled", "cancelling", "unresponsive"}:
         return TASK_STEP_INDEX.get(normalized_task, 0)
     return STATE_STEP_INDEX.get(normalized_state, 0)
+
+
+def _normalized_sha256(value: object) -> str:
+    text = str(value or "").strip().lower()
+    return text if len(text) == 64 and all(char in "0123456789abcdef" for char in text) else ""
 
 
 def load_model_update_jobs(data_root: str | Path) -> list[ModelUpdateJob]:
@@ -331,6 +340,8 @@ def load_model_update_jobs(data_root: str | Path) -> list[ModelUpdateJob]:
                 position_activation=str(
                     training_options.get("position_activation") or "preserve"
                 ),
+                deployed_version=str(status.get("deployed_version") or "").strip(),
+                deployed_weight_sha256=_normalized_sha256(status.get("deployed_weight_sha256")),
             )
         )
     return sorted(
@@ -1175,11 +1186,19 @@ class ModelUpdateStatusDialog(QDialog):
     ) -> DeploymentLivenessReport | None:
         if self._liveness_reader is None or job.state != "deployed":
             return None
-        if job.job_id not in latest_deployments:
-            # Older deployments are history. What the line runs now can only
-            # be pinned on the newest deploy for the target.
+        if not job.deployed_weight_sha256:
+            # A job from before deploys named their weights: only the newest
+            # deploy for the target can be the one on disk.
+            if job.job_id not in latest_deployments:
+                return None
+            return self._liveness_reader.read(job.product, job.area)
+        report = self._liveness_reader.read(job.product, job.area)
+        deployed = report.deployed
+        if deployed is not None and deployed.weight_sha256 != job.deployed_weight_sha256:
+            # A later deploy or an engineering import replaced this job's
+            # weights on the station; its liveness is history.
             return None
-        return self._liveness_reader.read(job.product, job.area)
+        return report
 
     def _latest_deployment_ids(self) -> frozenset[str]:
         newest: dict[tuple[str, str], ModelUpdateJob] = {}

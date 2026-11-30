@@ -55,6 +55,8 @@ _TEXT: dict[str, dict[str, str]] = {
         "running": "{task} · {progress}%",
         "stopped": "訓練未完成：{message}",
         "deployed": "已通過關卡並部署到站上。",
+        "deployed_version": "已通過關卡並部署 yolo {version}。",
+        "superseded": "這批部署的 yolo {version} 已被之後的部署取代，不會再上線；目前站上的部署請看「版本與上線」。",
         "liveness_unknown": "無法確認產線使用的版本，請到「版本與上線」查看。",
         "no_release": "此產品沒有生效中的發版，部署後下一次檢測就使用新模型。",
         "no_release_live": "產線已使用新模型。",
@@ -86,6 +88,11 @@ _TEXT: dict[str, dict[str, str]] = {
         "running": "{task} · {progress}%",
         "stopped": "Training did not finish: {message}",
         "deployed": "Passed the gates and deployed to the station.",
+        "deployed_version": "Passed the gates and deployed yolo {version}.",
+        "superseded": (
+            "This batch's yolo {version} was replaced by a later deploy and will not go live; "
+            "see Versions & Deployment for what is on the station."
+        ),
         "liveness_unknown": "Cannot confirm which version the line runs; check Versions & Deployment.",
         "no_release": "No active release for this product, so the next inspection uses the new model.",
         "no_release_live": "The line uses the new model.",
@@ -142,8 +149,13 @@ def derive_retraining_flow(
     candidate: CandidateResult | None,
     language: str,
     state_label: str = "",
+    superseded: bool = False,
 ) -> RetrainingFlowView:
-    """One status and one sentence per step for the newest batch."""
+    """One status and one sentence per step for the newest batch.
+
+    ``superseded`` means the batch's own deploy is no longer the one on the
+    station (its job recorded other weights than the manifest now names).
+    """
     text = _TEXT[normalize_language(language)]
     titles = [text[f"title_{index}"] for index in range(1, STEP_COUNT + 1)]
     statuses = [TODO] * STEP_COUNT
@@ -201,7 +213,12 @@ def derive_retraining_flow(
         return _view(label, titles, statuses, summaries, job, False)
 
     statuses[2] = DONE
-    summaries[2] = text["deployed"]
+    version = str(getattr(job, "deployed_version", "") or "")
+    summaries[2] = text["deployed_version"].format(version=version) if version else text["deployed"]
+    if superseded:
+        statuses[3], summaries[3] = SKIPPED, text["superseded"].format(version=version or "?")
+        statuses[4], summaries[4] = SKIPPED, text["superseded"].format(version=version or "?")
+        return _view(label, titles, statuses, summaries, job, False)
     _derive_release_steps(statuses, summaries, liveness, candidate, text)
     return _view(label, titles, statuses, summaries, job, False)
 

@@ -57,9 +57,41 @@ def _reload_models(gui: DetectionSystemGUI) -> None:
         inference_type = gui.inference_combo.currentText().strip() or None
         gui.controller.reload_model_settings(product, area, inference_type)
         gui.load_available_models()
-        gui.log_message("Model cache cleared; the next inspection will load deployed files.")
+        gui.log_message(_reload_outcome(gui, product, area, inference_type))
     except Exception as exc:
         gui.log_message(f"Model reload failed: {exc}")
+
+
+def _reload_outcome(
+    gui: DetectionSystemGUI,
+    product: str | None,
+    area: str | None,
+    inference_type: str | None,
+) -> str:
+    """Say what the next inspection will load, not just that caches cleared.
+
+    A scope with an active inspection release loads the config snapshot that
+    release pins, so "the deployed files" was wrong for it: a retrain sitting
+    in config.yaml stays off the line until a release containing it goes live.
+    """
+    if not (product and area and inference_type):
+        return "Model cache cleared."
+    loader = getattr(gui, "_load_active_release", None)
+    try:
+        active = loader(product, area, inference_type) if callable(loader) else None
+    except (OSError, RuntimeError, ValueError) as exc:
+        return f"Model cache cleared; the active release could not be read ({exc})."
+    if active is None:
+        return (
+            "Model cache cleared; the next inspection loads the deployed "
+            f"config.yaml for {product}/{area}."
+        )
+    release, _pointer = active
+    return (
+        "Model cache cleared; the next inspection loads release "
+        f"{getattr(release, 'display_version', '?')} for {product}/{area}. "
+        "A deployed config.yaml is not used until a release containing it is activated."
+    )
 
 
 def _open_training_review(gui: DetectionSystemGUI) -> None:
@@ -235,13 +267,6 @@ def _open_inspection_releases(
     except (OSError, RuntimeError, ValueError) as exc:
         gui.log_message(f"Inspection release manager failed: {exc}")
         QMessageBox.critical(gui, "檢測組合管理", str(exc))
-
-
-def _run_model_versions_dialog(**kwargs) -> int:
-    """Import the version dialog lazily to keep GUI startup lightweight."""
-    from app.gui.model_versions_dialog import ModelVersionsDialog
-
-    return ModelVersionsDialog(**kwargs).exec_()
 
 
 def _run_inspection_components_dialog(*, dialog_class, **kwargs) -> int:

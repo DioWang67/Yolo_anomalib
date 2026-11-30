@@ -418,6 +418,7 @@ class RetrainingFlowPage(QWidget):
         self._active: tuple[InspectionRelease, Mapping[str, Any]] | None = None
         self._manifest: Mapping[str, Any] | None = None
         self._scope_liveness: DeploymentLivenessReport | None = None
+        self._superseded = False
         self._jobs: list[Any] = []
         self._batch: tuple[Any, bool] = (None, False)
         self._shown_step: int | None = None
@@ -520,7 +521,17 @@ class RetrainingFlowPage(QWidget):
         # Read for every batch: a deploy the line does not run must stay visible
         # even after a newer batch has been started.
         self._scope_liveness = sources.read_liveness(product, area)
+        self._superseded = False
         if batch is not None and not is_draft and str(batch.state).lower() == "deployed":
+            recorded = str(getattr(batch, "deployed_weight_sha256", "") or "")
+            on_station = self._scope_liveness.deployed
+            if recorded and on_station is not None and on_station.weight_sha256 != recorded:
+                # The batch named its weights and the station holds others:
+                # its own deploy is history, so no candidate is built for it.
+                self._superseded = True
+                self._batch = (batch, is_draft)
+                self._derive()
+                return
             self._liveness = self._scope_liveness
             self._manifest = sources.read_manifest(product, area)
             deployed = self._liveness.deployed
@@ -542,6 +553,7 @@ class RetrainingFlowPage(QWidget):
             candidate=self._candidate,
             language=self._language,
             state_label=state_label,
+            superseded=self._superseded,
         )
 
     def _load_active(self, product: str, area: str) -> tuple[InspectionRelease, Mapping[str, Any]] | None:

@@ -26,7 +26,6 @@ from app.gui.inspection_release_presentation import (
 )
 from app.gui.inspection_releases_dialog import InspectionReleasesDialog
 from app.gui.inspection_version_workspace import InspectionVersionWorkspace
-from app.gui.model_versions_dialog import ModelVersionsDialog
 from app.gui.panels.control_panel import ControlPanel
 from core.services.color_baseline_evidence import (
     ColorBaselineEvidenceExclusion,
@@ -531,45 +530,6 @@ def test_composer_freely_selects_historical_yolo_version(tmp_path, qapp):
         assert dialog.selected_model().version == "1.0.5"
         assert dialog.selected_color_revision() is None
         assert dialog.display_version() == "inspection-v1.0.3"
-    finally:
-        dialog.close()
-
-
-def test_managed_model_version_routes_to_combination_builder(tmp_path, qapp):
-    weight = tmp_path / "model-1.0.5.onnx"
-    config = tmp_path / "model-1.0.5.config.yaml"
-    weight.write_bytes(b"model")
-    config.write_text(f"weights: {weight.as_posix()}\n", encoding="utf-8")
-    record = ModelVersionRecord(
-        product="Cable1",
-        area="A",
-        model_type="yolo",
-        version="1.0.5",
-        weight_path=weight,
-        is_current=False,
-        trained_at=None,
-        deployed_at=None,
-        activated_at=None,
-        training_time_inferred=False,
-        config_snapshot_path=config,
-        file_size=weight.stat().st_size,
-    )
-    registry = Mock()
-    registry.list_versions.return_value = [record]
-    use_in_combination = Mock()
-    dialog = ModelVersionsDialog(
-        registry,
-        language="zh_TW",
-        is_combination_managed=lambda _record: True,
-        on_use_in_combination=use_in_combination,
-    )
-    try:
-        assert dialog.activate_button.text() == "建立檢測組合"
-
-        dialog._activate_selected()
-
-        use_in_combination.assert_called_once_with(record)
-        registry.activate.assert_not_called()
     finally:
         dialog.close()
 

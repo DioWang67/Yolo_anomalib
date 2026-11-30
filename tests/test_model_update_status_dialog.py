@@ -666,3 +666,68 @@ def test_without_a_reader_the_view_does_not_guess(tmp_path: Path, qtbot) -> None
 
     assert dialog.workflow_state_label.text() == "部署完成"
     assert dialog.liveness_label.isHidden()
+
+
+def test_recorded_deploy_weights_are_read_from_status(tmp_path: Path) -> None:
+    data_root = tmp_path / "data"
+    _write_job(
+        data_root,
+        "job-done",
+        state="deployed",
+        status_values={"deployed_version": "1.0.7", "deployed_weight_sha256": "A" * 64},
+    )
+    _write_job(data_root, "job-bad", state="deployed", status_values={"deployed_weight_sha256": "nope"})
+
+    jobs = {job.job_id: job for job in load_model_update_jobs(data_root)}
+
+    assert (jobs["job-done"].deployed_version, jobs["job-done"].deployed_weight_sha256) == ("1.0.7", "a" * 64)
+    assert jobs["job-bad"].deployed_weight_sha256 == ""
+
+
+def test_a_job_whose_weights_were_replaced_on_the_station_is_history(tmp_path: Path, qtbot) -> None:
+    """Its own record beats the "newest job" guess: the station holds other weights."""
+    data_root = tmp_path / "data"
+    _write_job(
+        data_root,
+        "job-done",
+        state="deployed",
+        status_values={"deployed_version": "1.0.6", "deployed_weight_sha256": "9" * 64},
+    )
+    dialog = ModelUpdateStatusDialog(data_root=data_root, language="zh_TW", liveness_reader=_LivenessReader(_AWAITING))
+    qtbot.addWidget(dialog)
+
+    assert dialog.liveness_label.isHidden()
+    assert dialog.workflow_state_label.text() == "部署完成"
+
+
+def test_an_older_job_that_still_owns_the_station_weights_speaks_for_the_line(tmp_path: Path, qtbot) -> None:
+    """A newer deploy without weights on disk does not hide the one that is."""
+    data_root = tmp_path / "data"
+    _write_job(
+        data_root,
+        "job-owner",
+        state="deployed",
+        status_values={
+            "updated_at": "2026-07-15T10:05:00+08:00",
+            "deployed_version": "1.0.7",
+            "deployed_weight_sha256": "1" * 64,
+        },
+    )
+    _write_job(
+        data_root,
+        "job-later",
+        state="deployed",
+        status_values={
+            "updated_at": "2026-11-25T11:03:00+08:00",
+            "deployed_version": "1.0.8",
+            "deployed_weight_sha256": "3" * 64,
+        },
+    )
+    dialog = ModelUpdateStatusDialog(data_root=data_root, language="zh_TW", liveness_reader=_LivenessReader(_AWAITING))
+    qtbot.addWidget(dialog)
+
+    table_states = {
+        dialog.table.item(row, 10).text(): dialog.table.item(row, 0).text()
+        for row in range(dialog.table.rowCount())
+    }
+    assert table_states == {"job-owner": "已部署，尚未上線", "job-later": "部署完成"}

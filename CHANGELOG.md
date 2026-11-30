@@ -171,6 +171,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   FAIL flavours read NG, and the yield line reads OK / (OK + NG). Records and
   the Excel export keep PASS / FAIL / ERROR.
 
+- The retraining views judge a deployed job by the weights it recorded (the
+  training side now writes them into `status.json`) instead of assuming the
+  newest deployed job is the one on the station. A job whose weights were
+  later replaced stops reading 「已部署，尚未上線」, and the 模型補訓 page
+  says its deploy was superseded instead of building a candidate for it.
+  Jobs from before the record keep the newest-job rule.
+- 檢視 → 重新載入模型 logs what the next inspection will actually load: the
+  active release's version, or config.yaml when there is none. It used to
+  say "the deployed files" even where a release pins another config.
+
+### Removed
+- `ModelVersionsDialog` (`app/gui/model_versions_dialog.py`) and its
+  launcher. Nothing opened it since 模型與顏色版本 moved to the component
+  inventory, and its version switch rewrote config.yaml directly, around the
+  inspection-release path.
+
 ### Fixed
 - The acceptance window's model-result pane showed white instead of the
   image backdrop whenever it held a message rather than a picture: with a

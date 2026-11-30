@@ -400,3 +400,31 @@ def test_no_earlier_deploy_warning_when_the_steps_show_that_deploy(page, station
     page.set_scope("Cable1", "A")
 
     assert page.earlier_deploy_label.isHidden()
+
+
+def test_a_batch_whose_deploy_was_replaced_builds_no_candidate(page, station) -> None:
+    station.awaiting()
+    job = station.jobs[0]
+    job.deployed_version = "1.0.5"  # type: ignore[attr-defined]
+    job.deployed_weight_sha256 = "9" * 64  # type: ignore[attr-defined]
+
+    page.set_scope("Cable1", "A")
+
+    assert station.candidate_calls == 0
+    assert [step.status for step in page.view.steps][3:] == ["skipped", "skipped"]
+    assert "已被之後的部署取代" in page.summary_4.text()
+    # The deploy that is on the station still is not live, and still says so.
+    assert not page.earlier_deploy_label.isHidden()
+
+
+def test_a_batch_that_owns_the_station_weights_proceeds_to_acceptance(page, station) -> None:
+    station.awaiting()
+    job = station.jobs[0]
+    job.deployed_version = "1.0.7"  # type: ignore[attr-defined]
+    job.deployed_weight_sha256 = station.new.weight_sha256  # type: ignore[attr-defined]
+
+    page.set_scope("Cable1", "A")
+
+    assert station.candidate_calls == 1
+    assert page.view.steps[3].status == "current"
+    assert page.summary_3.text() == "已通過關卡並部署 yolo 1.0.7。"

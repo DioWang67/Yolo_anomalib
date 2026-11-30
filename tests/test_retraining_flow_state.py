@@ -187,3 +187,25 @@ def test_english_wording_is_available() -> None:
 
     assert view.steps[1].title == "Label"
     assert "3 images" in view.steps[1].summary
+
+
+def test_a_recorded_deploy_names_its_version() -> None:
+    job = _Job("deployed")
+    job.deployed_version = "1.0.7"  # type: ignore[attr-defined]
+
+    view = _flow(job, liveness=DeploymentLivenessReport(DeploymentLiveness.NO_ACTIVE_RELEASE))
+
+    assert view.steps[2].summary == "已通過關卡並部署 yolo 1.0.7。"
+
+
+def test_a_superseded_deploy_does_not_ask_for_acceptance() -> None:
+    job = _Job("deployed")
+    job.deployed_version = "1.0.6"  # type: ignore[attr-defined]
+
+    view = derive_retraining_flow(
+        batch=job, is_draft=False, liveness=None, candidate=None, language="zh", superseded=True
+    )
+
+    assert _statuses(view) == [DONE, DONE, DONE, SKIPPED, SKIPPED]
+    assert "已被之後的部署取代" in view.steps[3].summary
+    assert "1.0.6" in view.steps[3].summary
