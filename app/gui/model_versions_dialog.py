@@ -24,6 +24,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.gui import theme
 from app.gui.dialog_geometry import configure_responsive_dialog
 from core.services.model_version_registry import (
     ModelVersionRecord,
@@ -105,7 +106,7 @@ class ModelVersionsDialog(QDialog):
         )
         title.setWordWrap(True)
         title.setStyleSheet(
-            "QLabel { background: #243447; color: white; padding: 12px; "
+            f"QLabel {{ background: {theme.PRIMARY}; color: white; padding: 12px; "
             "font-size: 13pt; font-weight: bold; }"
         )
         layout.addWidget(title)
@@ -160,7 +161,7 @@ class ModelVersionsDialog(QDialog):
         self.details_label = QLabel()
         self.details_label.setWordWrap(True)
         self.details_label.setStyleSheet(
-            "QLabel { background: #eef2f6; border: 1px solid #c8d1dc; "
+            f"QLabel {{ background: {theme.CANVAS}; border: 1px solid {theme.BORDER}; "
             "padding: 8px; min-height: 48px; }"
         )
         layout.addWidget(self.details_label)
@@ -186,9 +187,9 @@ class ModelVersionsDialog(QDialog):
         )
         self.activate_button.setMinimumHeight(40)
         self.activate_button.setStyleSheet(
-            "QPushButton { background: #1f6f43; color: white; "
+            f"QPushButton {{ background: {theme.PRIMARY}; color: white; "
             "font-weight: bold; padding: 8px 18px; }"
-            "QPushButton:disabled { background: #9aa5b1; }"
+            f"QPushButton:disabled {{ background: {theme.DISABLED_FILL}; }}"
         )
         self.activate_button.clicked.connect(self._activate_selected)
         footer.addWidget(self.activate_button)
@@ -325,11 +326,11 @@ class ModelVersionsDialog(QDialog):
                 record.weight_path.name,
                 integrity,
             ]
-            background = QColor("#dff3e4") if record.is_current else QColor("#ffffff")
+            background = QColor(f"{theme.OK.soft}") if record.is_current else QColor("#ffffff")
             if not record.exists:
-                background = QColor("#fde2e2")
+                background = QColor(f"{theme.NG.soft}")
             elif record.warning and not record.is_current:
-                background = QColor("#fff5d6")
+                background = QColor(f"{theme.WARN.soft}")
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(value)
                 cell.setData(RECORD_ROLE, record)

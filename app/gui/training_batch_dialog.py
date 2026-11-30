@@ -23,6 +23,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.gui import theme
 from app.gui.dialog_geometry import configure_responsive_dialog
 from app.gui.hover_help import HoverHelpBadge
 from tools.review_routing import action_route
@@ -135,10 +136,10 @@ class TrainingBatchDialog(QDialog):
     def _build_ui(self) -> None:
         self.setObjectName("TrainingBatchDialog")
         self.setStyleSheet(
-            "QDialog#TrainingBatchDialog { background:#f3f6fa;"
-            "font-family:'Segoe UI','Microsoft JhengHei';font-size:10pt; }"
+            f"QDialog#TrainingBatchDialog {{ background:{theme.CANVAS};"
+            f"font-family:{theme.font_family_css()};font-size:10pt; }}"
             "QDialog#TrainingBatchDialog QComboBox {"
-            "background:white;border:1px solid #c7d1dc;border-radius:6px;"
+            f"background:white;border:1px solid {theme.BORDER};border-radius:6px;"
             "padding:5px 9px;min-height:24px;}"
         )
         layout = QVBoxLayout(self)
@@ -175,7 +176,7 @@ class TrainingBatchDialog(QDialog):
         title_panel = QFrame()
         title_panel.setObjectName("BatchTitlePanel")
         title_panel.setStyleSheet(
-            "QFrame#BatchTitlePanel { background:#20354a;border-radius:8px; }"
+            f"QFrame#BatchTitlePanel {{ background:{theme.PRIMARY};border-radius:8px; }}"
         )
         title_layout = QHBoxLayout(title_panel)
         title_layout.setContentsMargins(16, 10, 16, 10)
@@ -214,7 +215,7 @@ class TrainingBatchDialog(QDialog):
         gallery_panel = QFrame()
         gallery_panel.setObjectName("GalleryPanel")
         gallery_panel.setStyleSheet(
-            "QFrame#GalleryPanel { background: white; border: 1px solid #d8dee6; "
+            f"QFrame#GalleryPanel {{ background: white; border: 1px solid {theme.BORDER}; "
             "border-radius: 8px; }"
         )
         gallery_layout = QVBoxLayout(gallery_panel)
@@ -223,7 +224,7 @@ class TrainingBatchDialog(QDialog):
 
         toolbar = QHBoxLayout()
         filter_label = QLabel(self._text("查看分類", "Category"))
-        filter_label.setStyleSheet("font-weight: bold; color: #344054;")
+        filter_label.setStyleSheet(f"font-weight: bold; color: {theme.TEXT};")
         toolbar.addWidget(filter_label)
         self.filter_combo = QComboBox()
         self.filter_combo.setMinimumWidth(190)
@@ -298,8 +299,8 @@ class TrainingBatchDialog(QDialog):
         self.summary_label = QLabel()
         self.summary_label.setWordWrap(True)
         self.summary_label.setStyleSheet(
-            "QLabel { background:#f5f7fa; color:#344054; padding:9px 12px; "
-            "border:1px solid #d8dee6; border-radius:6px; "
+            f"QLabel {{ background:{theme.CANVAS}; color:{theme.TEXT}; padding:9px 12px; "
+            f"border:1px solid {theme.BORDER}; border-radius:6px; "
             "font-size:10.5pt; font-weight:bold; }"
         )
         if self.queue_mode:
@@ -336,7 +337,7 @@ class TrainingBatchDialog(QDialog):
             )
             self.confirm_button.setMinimumHeight(42)
             self.confirm_button.setStyleSheet(
-                "QPushButton { background: #237a3b; color: white; "
+                f"QPushButton {{ background: {theme.PRIMARY}; color: white; "
                 "font-weight: bold; padding: 8px 18px; }"
             )
             self.confirm_button.clicked.connect(self._confirm)
@@ -361,9 +362,9 @@ class TrainingBatchDialog(QDialog):
             label.setAlignment(Qt.AlignCenter)
             label.setMinimumHeight(34)
             styles = {
-                "done": "background:#eaf6ef;color:#216e45;border:1px solid #b8ddc7;",
-                "active": "background:#285f91;color:white;border:1px solid #285f91;font-weight:600;",
-                "next": "background:white;color:#697586;border:1px solid #dce3ec;",
+                "done": f"background:{theme.OK.soft};color:{theme.OK.on_soft};border:1px solid {theme.OK.border};",
+                "active": f"background:{theme.PRIMARY};color:white;border:1px solid {theme.PRIMARY};font-weight:600;",
+                "next": f"background:white;color:{theme.TEXT_MUTED};border:1px solid {theme.BORDER};",
             }
             label.setStyleSheet(styles[state] + "border-radius:7px;padding:4px;")
             steps.addWidget(label, 1)
@@ -374,7 +375,7 @@ class TrainingBatchDialog(QDialog):
         panel.setMinimumWidth(340)
         panel.setMaximumWidth(390)
         panel.setStyleSheet(
-            "QFrame#RoutePanel { background:white;border:1px solid #dce3ec;"
+            f"QFrame#RoutePanel {{ background:white;border:1px solid {theme.BORDER};"
             "border-radius:10px; }"
         )
         panel.setObjectName("RoutePanel")
@@ -384,7 +385,7 @@ class TrainingBatchDialog(QDialog):
         self.route_summary_layout = cards
 
         heading = QLabel(self._text("這批要怎麼處理？", "How should this batch proceed?"))
-        heading.setStyleSheet("font-size:14pt;font-weight:bold;color:#20354a;border:0;")
+        heading.setStyleSheet(f"font-size:14pt;font-weight:bold;color:{theme.TEXT};border:0;")
         guidance = HoverHelpBadge(
             self._text(
                 "系統已依判定結果分好類。每個按鈕只會處理該分類中已勾選的照片，不會混送。",
@@ -436,7 +437,7 @@ class TrainingBatchDialog(QDialog):
         cards.addStretch()
 
         secondary_title = QLabel(self._text("其他動作", "Other actions"))
-        secondary_title.setStyleSheet("font-weight:bold;color:#344054;border:0;")
+        secondary_title.setStyleSheet(f"font-weight:bold;color:{theme.TEXT};border:0;")
         cards.addWidget(secondary_title)
 
         self.portable_action_button = QPushButton(
@@ -446,7 +447,7 @@ class TrainingBatchDialog(QDialog):
         self.portable_action_button.setStyleSheet(
             "QPushButton { background:white;color:#6f42c1;font-weight:bold;"
             "border:1px solid #8b63d2;padding:7px 12px;border-radius:5px; }"
-            "QPushButton:disabled { color:#9aa0a6;border-color:#d1d5db; }"
+            f"QPushButton:disabled {{ color:{theme.DISABLED_TEXT};border-color:{theme.DISABLED_FILL}; }}"
         )
         self.portable_action_button.clicked.connect(
             lambda: self._confirm_queue_action("portable")
@@ -464,9 +465,9 @@ class TrainingBatchDialog(QDialog):
             )
         )
         self.remove_selected_button.setStyleSheet(
-            "QPushButton { color:#a61b1b;background:white;border:1px solid #d96c6c;"
+            f"QPushButton {{ color:{theme.NG.on_soft};background:white;border:1px solid {theme.NG.border};"
             "border-radius:5px;padding:7px 12px;font-weight:bold; }"
-            "QPushButton:disabled { color:#9aa0a6;background:#f3f4f6;border-color:#d1d5db; }"
+            f"QPushButton:disabled {{ color:{theme.DISABLED_TEXT};background:{theme.DISABLED_FILL};border-color:{theme.DISABLED_FILL}; }}"
         )
         self.remove_selected_button.clicked.connect(self._remove_selected_from_queue)
         cards.addWidget(self.remove_selected_button)
@@ -488,8 +489,8 @@ class TrainingBatchDialog(QDialog):
         card = QFrame()
         card.setObjectName(f"RouteCard_{route}")
         card.setStyleSheet(
-            f"QFrame#{card.objectName()} {{ background:#fbfcfe;"
-            f"border:1px solid #dce3ec;border-left:4px solid {color};"
+            f"QFrame#{card.objectName()} {{ background:{theme.PRIMARY_SOFT};"
+            f"border:1px solid {theme.BORDER};border-left:4px solid {color};"
             "border-radius:7px; }}"
         )
         content = QVBoxLayout(card)
@@ -499,7 +500,7 @@ class TrainingBatchDialog(QDialog):
         heading.setStyleSheet(f"color:{color};font-size:11pt;font-weight:bold;border:0;")
         count = QLabel(self._text("已勾選 0 張", "0 selected"))
         count.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        count.setStyleSheet("color:#243447;font-size:10pt;font-weight:bold;border:0;")
+        count.setStyleSheet(f"color:{theme.TEXT};font-size:10pt;font-weight:bold;border:0;")
         detail_help = HoverHelpBadge(
             description,
             language=self.language,
@@ -513,7 +514,7 @@ class TrainingBatchDialog(QDialog):
         button.setStyleSheet(
             f"QPushButton {{ background:{color};color:white;border:0;border-radius:5px;"
             "font-weight:bold;padding:8px 14px; }"
-            "QPushButton:disabled { background:#aab2bd;color:#eef1f4; }"
+            f"QPushButton:disabled {{ background:{theme.DISABLED_FILL};color:{theme.DISABLED_TEXT}; }}"
         )
         button.clicked.connect(lambda _checked=False, value=route: self._confirm_queue_action(value))
         heading_row = QHBoxLayout()
@@ -692,8 +693,8 @@ class TrainingBatchDialog(QDialog):
             "color": "#e0f2f1",
             "hold": "#ffebee",
         }
-        item.setBackground(QColor("#9fe0b2" if checked else base_colors.get(category, "#f5f7fa")))
-        item.setForeground(QColor("#123c23" if checked else "#243447"))
+        item.setBackground(QColor(f"{theme.OK.border}" if checked else base_colors.get(category, f"{theme.CANVAS}")))
+        item.setForeground(QColor(f"{theme.OK.on_soft}" if checked else f"{theme.TEXT}"))
         font = item.font()
         font.setBold(checked)
         item.setFont(font)

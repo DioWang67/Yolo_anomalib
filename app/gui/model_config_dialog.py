@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.dialog_geometry import configure_responsive_dialog
 from app.gui.i18n import normalize_language
 from core.services.model_config_editor import load_model_config
@@ -122,7 +123,7 @@ class ModelConfigDialog(QDialog):
             self._l("Editing scope", "編輯範圍")
             + f"：{self.product} / {self.area} / {self.inference_type}"
         )
-        scope_label.setStyleSheet("font-size:11pt;font-weight:600;color:#1f3347;")
+        scope_label.setStyleSheet(f"font-size:11pt;font-weight:600;color:{theme.TEXT};")
         content_layout.addWidget(scope_label)
 
         impact_label = QLabel(
@@ -134,7 +135,7 @@ class ModelConfigDialog(QDialog):
         )
         impact_label.setWordWrap(True)
         impact_label.setStyleSheet(
-            "background:#fff7e8;color:#8a5a00;border:1px solid #ead3a3;"
+            f"background:{theme.WARN.soft};color:{theme.WARN.on_soft};border:1px solid {theme.WARN.border};"
             "border-radius:6px;padding:10px;font-weight:600;"
         )
         content_layout.addWidget(impact_label)

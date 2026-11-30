@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.gui import theme
 from app.gui.dialog_geometry import configure_responsive_dialog
 from app.gui.training_batch_dialog import TrainingBatchDialog
 from tools.record_visibility import hide_record
@@ -82,7 +83,7 @@ class SubmissionHistoryDialog(QDialog):
         )
         title.setWordWrap(True)
         title.setStyleSheet(
-            "QLabel { background: #243447; color: white; padding: 12px; "
+            f"QLabel {{ background: {theme.PRIMARY}; color: white; padding: 12px; "
             "font-size: 12pt; font-weight: bold; }"
         )
         layout.addWidget(title)
@@ -131,7 +132,7 @@ class SubmissionHistoryDialog(QDialog):
         self.details_label = QLabel()
         self.details_label.setWordWrap(True)
         self.details_label.setStyleSheet(
-            "QLabel { background: #eef2f6; border: 1px solid #c8d1dc; padding: 8px; }"
+            f"QLabel {{ background: {theme.CANVAS}; border: 1px solid {theme.BORDER}; padding: 8px; }}"
         )
         layout.addWidget(self.details_label)
 
@@ -145,9 +146,9 @@ class SubmissionHistoryDialog(QDialog):
         )
         self.clear_button.setEnabled(False)
         self.clear_button.setStyleSheet(
-            "QPushButton { color:#a61b1b;background:#fff5f5;border:1px solid #d96c6c;"
+            f"QPushButton {{ color:{theme.NG.on_soft};background:{theme.NG.soft};border:1px solid {theme.NG.border};"
             "border-radius:4px;padding:6px 10px;font-weight:bold; }"
-            "QPushButton:disabled { color:#9aa0a6;background:#f3f4f6;border-color:#d1d5db; }"
+            f"QPushButton:disabled {{ color:{theme.DISABLED_TEXT};background:{theme.DISABLED_FILL};border-color:{theme.DISABLED_FILL}; }}"
         )
         self.clear_button.clicked.connect(self._clear_selected_record)
         footer.addWidget(self.clear_button)

@@ -76,7 +76,7 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         "history_scope_custom": "Custom ({start} – {end})",
         "history_scope_summary": (
             "Statistics: {target} · {period}; table status: {status}. "
-            "Yield = PASS / (PASS + NG), excluding inference errors."
+            "Yield = OK / (OK + NG), excluding inference errors."
         ),
         "history_filter_error": "Filter or data error: {error}",
         "history_refresh": "Refresh",
@@ -95,12 +95,12 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         "history_export_error_title": "Export failed",
         "history_export_error": "Unable to export the report:\n{error}",
         "history_total": "Total",
-        "history_pass": "PASS",
+        "history_pass": "OK",
         "history_fail": "NG",
         "history_error": "Errors",
         "history_yield": "Yield",
-        "history_status_pass": "PASS",
-        "history_status_fail": "NG / Detection fail",
+        "history_status_pass": "OK",
+        "history_status_fail": "NG",
         "history_status_error": "Inference error",
         "history_col_time": "Inspection time",
         "history_detail_title": "Inspection details",
@@ -688,7 +688,7 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         "history_scope_custom": "自訂（{start} ～ {end}）",
         "history_scope_summary": (
             "統計範圍：{target} · {period}；表格狀態：{status}。"
-            "良率 = PASS /（PASS + NG），不包含推論錯誤。"
+            "良率 = OK /（OK + NG），不包含推論錯誤。"
         ),
         "history_filter_error": "篩選或資料錯誤：{error}",
         "history_refresh": "重新整理",
@@ -707,12 +707,12 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         "history_export_error_title": "報表匯出失敗",
         "history_export_error": "無法匯出報表：\n{error}",
         "history_total": "總檢測數",
-        "history_pass": "PASS",
+        "history_pass": "OK",
         "history_fail": "NG",
         "history_error": "錯誤",
         "history_yield": "良率",
-        "history_status_pass": "PASS",
-        "history_status_fail": "NG / 檢測失敗",
+        "history_status_pass": "OK",
+        "history_status_fail": "NG",
         "history_status_error": "推論錯誤",
         "history_col_time": "檢測時間",
         "history_detail_title": "檢測詳細狀況",

@@ -6,6 +6,8 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFocusEvent
 from PyQt5.QtWidgets import QLabel, QToolTip, QWidget
 
+from app.gui import theme
+
 
 class HoverHelpBadge(QLabel):
     """Show explanatory copy only on hover or keyboard focus."""
@@ -36,7 +38,7 @@ class HoverHelpBadge(QLabel):
         self.setAccessibleDescription(normalized_help)
         self.setStyleSheet(
             'QLabel[hoverHelp="true"] {'
-            "color:#174a7e;background:#eef6ff;border:1px solid #b8d3ee;"
+            f"color:{theme.PRIMARY};background:{theme.PRIMARY_SOFT};border:1px solid {theme.AUX_BLUE};"
             "border-radius:10px;padding:2px 8px;font-weight:bold;}"
         )
 

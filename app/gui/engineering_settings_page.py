@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.i18n import normalize_language, tr
 from app.gui.widgets import ImageViewer
 
@@ -44,17 +45,17 @@ class EngineeringSettingsPage(QWidget):
 
         self.setStyleSheet(
             "QWidget#EngineeringSettingsPage {"
-            "background:#f3f6fa;"
-            "font-family:'Segoe UI','Microsoft JhengHei';font-size:10pt;}"
+            f"background:{theme.CANVAS};"
+            f"font-family:{theme.font_family_css()};font-size:10pt;}}"
             "QFrame#engineeringPageHeader {"
-            "background:white;border:1px solid #dce3ec;border-radius:9px;}"
+            f"background:white;border:1px solid {theme.BORDER};border-radius:9px;}}"
             "QPushButton#engineeringBackButton {"
-            "background:transparent;color:#34506b;border:0;padding:8px 12px;"
+            f"background:transparent;color:{theme.TEXT};border:0;padding:8px 12px;"
             "font-weight:600;}"
             "QPushButton#engineeringBackButton:hover {"
-            "background:#edf3f8;border-radius:6px;}"
+            f"background:{theme.PRIMARY_SOFT};border-radius:6px;}}"
             "QFrame#engineeringPreviewCard {"
-            "background:white;border:1px solid #dce3ec;border-radius:9px;}"
+            f"background:white;border:1px solid {theme.BORDER};border-radius:9px;}}"
         )
 
         layout = QVBoxLayout(self)
@@ -87,20 +88,20 @@ class EngineeringSettingsPage(QWidget):
 
         divider = QFrame(header)
         divider.setFrameShape(QFrame.VLine)
-        divider.setStyleSheet("color:#dce3ec;")
+        divider.setStyleSheet(f"color:{theme.BORDER};")
         layout.addWidget(divider)
 
         title_column = QVBoxLayout()
         title_column.setSpacing(2)
         self.title_label = QLabel(header)
         self.title_label.setStyleSheet(
-            "font-size:15pt;font-weight:700;color:#1f3347;border:0;"
+            f"font-size:15pt;font-weight:700;color:{theme.TEXT};border:0;"
         )
         title_column.addWidget(self.title_label)
         self.hint_label = QLabel(header)
         self.hint_label.setWordWrap(True)
         self.hint_label.setStyleSheet(
-            "color:#5b6b7c;font-size:9pt;border:0;"
+            f"color:{theme.TEXT_MUTED};font-size:9pt;border:0;"
         )
         title_column.addWidget(self.hint_label)
         layout.addLayout(title_column, 1)
@@ -108,7 +109,7 @@ class EngineeringSettingsPage(QWidget):
         self.scope_badge = QLabel(header)
         self.scope_badge.setAlignment(Qt.AlignCenter)
         self.scope_badge.setStyleSheet(
-            "background:#edf6ed;color:#246b36;border:1px solid #bad8bf;"
+            f"background:{theme.OK.soft};color:{theme.OK.on_soft};border:1px solid {theme.OK.border};"
             "border-radius:11px;padding:4px 10px;font-weight:600;"
         )
         layout.addWidget(self.scope_badge)
@@ -116,7 +117,7 @@ class EngineeringSettingsPage(QWidget):
         self.security_badge = QLabel(header)
         self.security_badge.setAlignment(Qt.AlignCenter)
         self.security_badge.setStyleSheet(
-            "background:#eaf3ff;color:#245b8f;border:1px solid #b8d4ef;"
+            f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};border:1px solid {theme.AUX_BLUE};"
             "border-radius:11px;padding:4px 10px;font-weight:600;"
         )
         layout.addWidget(self.security_badge)
@@ -133,20 +134,20 @@ class EngineeringSettingsPage(QWidget):
         context_column.setSpacing(6)
         self.preview_title_label = QLabel(card)
         self.preview_title_label.setStyleSheet(
-            "font-size:12pt;font-weight:700;color:#1f3347;border:0;"
+            f"font-size:12pt;font-weight:700;color:{theme.TEXT};border:0;"
         )
         context_column.addWidget(self.preview_title_label)
 
         self.preview_hint_label = QLabel(card)
         self.preview_hint_label.setWordWrap(True)
         self.preview_hint_label.setStyleSheet(
-            "color:#5b6b7c;font-size:9pt;border:0;"
+            f"color:{theme.TEXT_MUTED};font-size:9pt;border:0;"
         )
         context_column.addWidget(self.preview_hint_label)
 
         self.preview_target_label = QLabel(card)
         self.preview_target_label.setStyleSheet(
-            "background:#edf6ed;color:#246b36;border:1px solid #bad8bf;"
+            f"background:{theme.OK.soft};color:{theme.OK.on_soft};border:1px solid {theme.OK.border};"
             "border-radius:9px;padding:4px 9px;font-weight:600;"
         )
         context_column.addWidget(self.preview_target_label, 0, Qt.AlignLeft)

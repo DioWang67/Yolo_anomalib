@@ -28,6 +28,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.gui import theme
 from app.gui.dialog_geometry import configure_responsive_dialog
 from app.gui.training_launcher import (
     TrainingLaunchError,
@@ -67,17 +68,17 @@ STATE_LABELS = {
 }
 
 STATE_COLORS = {
-    "deployed": "#dff3e4",
-    "failed": "#fde2e2",
-    "cancelled": "#eeeeee",
-    "cancelling": "#fff3cd",
-    "unresponsive": "#fde2e2",
-    "waiting_annotation": "#fff3cd",
-    "waiting_feedback": "#fff3cd",
-    "training": "#dceeff",
-    "evaluating": "#e8e1f5",
-    "deploying": "#dff0f0",
-    "invalid": "#fde2e2",
+    "deployed": f"{theme.OK.soft}",
+    "failed": f"{theme.NG.soft}",
+    "cancelled": f"{theme.CANVAS}",
+    "cancelling": f"{theme.WARN.soft}",
+    "unresponsive": f"{theme.NG.soft}",
+    "waiting_annotation": f"{theme.WARN.soft}",
+    "waiting_feedback": f"{theme.WARN.soft}",
+    "training": f"{theme.PRIMARY_SOFT}",
+    "evaluating": f"{theme.PRIMARY_SOFT}",
+    "deploying": f"{theme.OK.soft}",
+    "invalid": f"{theme.NG.soft}",
 }
 
 OPERATOR_WORKFLOW_STEPS = (
@@ -113,25 +114,25 @@ TASK_STEP_INDEX = {
 
 LIVENESS_NOTICE_STYLES = {
     DeploymentLiveness.AWAITING_RELEASE: (
-        "background: #fff3cd; color: #7a4b00; border: 1px solid #f0c36d; "
+        f"background: {theme.WARN.soft}; color: {theme.WARN.on_soft}; border: 1px solid {theme.WARN.border}; "
         "border-radius: 6px; padding: 8px 10px; font-weight: 600;"
     ),
     DeploymentLiveness.LIVE: (
-        "background: #edf7ed; color: #1e5e30; border: 1px solid #7bc47f; "
+        f"background: {theme.OK.soft}; color: {theme.OK.on_soft}; border: 1px solid {theme.OK.border}; "
         "border-radius: 6px; padding: 8px 10px;"
     ),
     DeploymentLiveness.NO_ACTIVE_RELEASE: (
-        "background: #eef6ff; color: #245b8f; border: 1px solid #c7ddf2; "
+        f"background: {theme.PRIMARY_SOFT}; color: {theme.PRIMARY}; border: 1px solid {theme.AUX_BLUE}; "
         "border-radius: 6px; padding: 8px 10px;"
     ),
     DeploymentLiveness.UNKNOWN: (
-        "background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; "
+        f"background: {theme.CANVAS}; color: {theme.TEXT}; border: 1px solid {theme.BORDER}; "
         "border-radius: 6px; padding: 8px 10px;"
     ),
 }
 
 # Same wash as the other "needs a person" states, so the row stops reading as done.
-AWAITING_RELEASE_ROW_COLOR = "#fff3cd"
+AWAITING_RELEASE_ROW_COLOR = f"{theme.WARN.soft}"
 
 UNKNOWN_LIVENESS_REASONS = {
     UnknownCause.INVALID_TARGET: ("產品或區域名稱無效", "the product or area name is invalid"),
@@ -452,7 +453,7 @@ class ModelUpdateStatusDialog(QDialog):
                 )
             )
             title.setStyleSheet(
-                "QLabel { background: #243447; color: white; padding: 12px; "
+                f"QLabel {{ background: {theme.PRIMARY}; color: white; padding: 12px; "
                 "font-size: 13pt; font-weight: bold; }"
             )
             layout.addWidget(title)
@@ -512,7 +513,7 @@ class ModelUpdateStatusDialog(QDialog):
         details_row.setSpacing(10)
         self.details_label = QLabel()
         self.details_label.setWordWrap(True)
-        self.details_label.setStyleSheet("QLabel { background: #eef2f6; border: 1px solid #c8d1dc; padding: 8px; }")
+        self.details_label.setStyleSheet(f"QLabel {{ background: {theme.CANVAS}; border: 1px solid {theme.BORDER}; padding: 8px; }}")
         details_row.addWidget(self.details_label, 1)
         self.resume_button = QPushButton(
             self._text("繼續這筆補訓", "Continue this retraining job")
@@ -522,10 +523,10 @@ class ModelUpdateStatusDialog(QDialog):
         self.resume_button.setEnabled(False)
         self.resume_button.setStyleSheet(
             "QPushButton#resumeOperatorJobButton {"
-            "background:#237a3b;color:white;border:0;border-radius:6px;"
+            f"background:{theme.PRIMARY};color:white;border:0;border-radius:6px;"
             "padding:8px 18px;font-weight:bold;}"
             "QPushButton#resumeOperatorJobButton:disabled {"
-            "background:#aab2bd;color:#eef1f4;}"
+            f"background:{theme.DISABLED_FILL};color:{theme.DISABLED_TEXT};}}"
         )
         self.resume_button.clicked.connect(self._resume_selected_job)
         details_row.addWidget(self.resume_button)
@@ -541,9 +542,9 @@ class ModelUpdateStatusDialog(QDialog):
         )
         self.clear_record_button.setEnabled(False)
         self.clear_record_button.setStyleSheet(
-            "QPushButton { color:#a61b1b;background:#fff5f5;border:1px solid #d96c6c;"
+            f"QPushButton {{ color:{theme.NG.on_soft};background:{theme.NG.soft};border:1px solid {theme.NG.border};"
             "border-radius:4px;padding:6px 10px;font-weight:bold; }"
-            "QPushButton:disabled { color:#9aa0a6;background:#f3f4f6;border-color:#d1d5db; }"
+            f"QPushButton:disabled {{ color:{theme.DISABLED_TEXT};background:{theme.DISABLED_FILL};border-color:{theme.DISABLED_FILL}; }}"
         )
         self.clear_record_button.clicked.connect(self._clear_selected_record)
         self.cancel_button = QPushButton(
@@ -551,9 +552,9 @@ class ModelUpdateStatusDialog(QDialog):
         )
         self.cancel_button.setEnabled(False)
         self.cancel_button.setStyleSheet(
-            "QPushButton { color:#8a4b00;background:#fff7e6;border:1px solid #d6a756;"
+            f"QPushButton {{ color:{theme.WARN.on_soft};background:{theme.WARN.soft};border:1px solid {theme.WARN.fill};"
             "border-radius:4px;padding:6px 10px;font-weight:bold; }"
-            "QPushButton:disabled { color:#9aa0a6;background:#f3f4f6;border-color:#d1d5db; }"
+            f"QPushButton:disabled {{ color:{theme.DISABLED_TEXT};background:{theme.DISABLED_FILL};border-color:{theme.DISABLED_FILL}; }}"
         )
         self.cancel_button.clicked.connect(self._cancel_selected_job)
         footer.addWidget(self.clear_record_button)
@@ -575,7 +576,7 @@ class ModelUpdateStatusDialog(QDialog):
         panel.setObjectName("OperatorWorkflowPanel")
         panel.setStyleSheet(
             "QFrame#OperatorWorkflowPanel { background: #ffffff; "
-            "border: 1px solid #d9e2ec; border-radius: 8px; }"
+            f"border: 1px solid {theme.BORDER}; border-radius: 8px; }}"
         )
         panel_layout = QVBoxLayout(panel)
         panel_layout.setContentsMargins(18, 14, 18, 14)
@@ -584,11 +585,11 @@ class ModelUpdateStatusDialog(QDialog):
         header = QHBoxLayout()
         self.workflow_state_label = QLabel()
         self.workflow_state_label.setStyleSheet(
-            "color: #1f2933; font-size: 14px; font-weight: bold;"
+            f"color: {theme.TEXT}; font-size: 14px; font-weight: bold;"
         )
         self.workflow_target_label = QLabel()
         self.workflow_target_label.setStyleSheet(
-            "color: #245b8f; font-size: 12px; font-weight: bold;"
+            f"color: {theme.PRIMARY}; font-size: 12px; font-weight: bold;"
         )
         header.addWidget(self.workflow_state_label)
         header.addStretch()
@@ -615,10 +616,10 @@ class ModelUpdateStatusDialog(QDialog):
         # palette uses for filled buttons would leave 2.7:1 -- below WCAG AA --
         # for whichever part of the label the fill happens to cover.
         self.workflow_progress.setStyleSheet(
-            "QProgressBar { background: #eef2f6; border: 1px solid #d9e2ec; "
-            "border-radius: 5px; color: #1f2933; text-align: center; "
+            f"QProgressBar {{ background: {theme.CANVAS}; border: 1px solid {theme.BORDER}; "
+            f"border-radius: 5px; color: {theme.TEXT}; text-align: center; "
             "min-height: 18px; }"
-            "QProgressBar::chunk { background: #7bc47f; border-radius: 5px; }"
+            f"QProgressBar::chunk {{ background: {theme.OK.fill}; border-radius: 5px; }}"
         )
         panel_layout.addWidget(self.workflow_progress)
 
@@ -1104,8 +1105,8 @@ class ModelUpdateStatusDialog(QDialog):
         self.liveness_label.setVisible(False)
         for label in self.workflow_step_labels:
             label.setStyleSheet(
-                "background: #eef2f6; color: #6b7280; "
-                "border: 1px solid #d9e2ec; border-radius: 6px;"
+                f"background: {theme.CANVAS}; color: {theme.TEXT_MUTED}; "
+                f"border: 1px solid {theme.BORDER}; border-radius: 6px;"
             )
 
     def _render_workflow(self, job: ModelUpdateJob) -> None:
@@ -1123,28 +1124,28 @@ class ModelUpdateStatusDialog(QDialog):
         for index, label in enumerate(self.workflow_step_labels):
             if index < active_step or (is_success and index <= active_step):
                 style = (
-                    "background: #edf7ed; color: #237a3b; border: 1px solid #7bc47f; "
+                    f"background: {theme.OK.soft}; color: {theme.OK.on_soft}; border: 1px solid {theme.OK.border}; "
                     "border-radius: 6px; font-weight: 600;"
                 )
             elif index == active_step and is_failure:
                 style = (
-                    "background: #fbeae8; color: #b42318; border: 1px solid #d9534f; "
+                    f"background: {theme.NG.soft}; color: {theme.NG.on_soft}; border: 1px solid {theme.NG.border}; "
                     "border-radius: 6px; font-weight: 700;"
                 )
             elif index == active_step and is_cancelled:
                 style = (
-                    "background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; "
+                    f"background: {theme.CANVAS}; color: {theme.TEXT}; border: 1px solid {theme.BORDER}; "
                     "border-radius: 6px; font-weight: 700;"
                 )
             elif index == active_step and not is_success:
                 style = (
-                    "background: #eef6ff; color: #245b8f; border: 1px solid #c7ddf2; "
+                    f"background: {theme.PRIMARY_SOFT}; color: {theme.PRIMARY}; border: 1px solid {theme.AUX_BLUE}; "
                     "border-radius: 6px; font-weight: 700;"
                 )
             else:
                 style = (
-                    "background: #eef2f6; color: #6b7280; "
-                    "border: 1px solid #d9e2ec; border-radius: 6px;"
+                    f"background: {theme.CANVAS}; color: {theme.TEXT_MUTED}; "
+                    f"border: 1px solid {theme.BORDER}; border-radius: 6px;"
                 )
             label.setStyleSheet(style)
 

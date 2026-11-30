@@ -148,6 +148,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compare-and-swap, refusing while inspection runs. The three places that
   proposed `inspection-v1.0.N` now share one numbering function.
 
+- Every other window and dialog moved onto the CIS tokens: about 370 hard-coded
+  colours (206 distinct values) across 27 files now read from
+  `app/gui/theme.py`, so the engineering pages, review, retraining progress,
+  history and golden-sample dialogs share the inspection screen's colours and
+  Calibri/JhengHei type. The old green action buttons are SINBON Blue; green
+  stays for OK, including the review triage's "pass" button. Colours that
+  encode data keep their values: wire swatches, review-label hues, image-load
+  status markers, training-route categories, the DUP purple, image backdrops
+  and golden-sample overlays. `tests/test_gui_colour_tokens.py` fails on any
+  new literal colour outside the theme unless it is listed there with its
+  reason. The model-acceptance window keeps its own dark theme for now
+  (marked DEBT in that test).
+- The inspection records page reads OK / NG like the inspection screen; both
+  FAIL flavours read NG, and the yield line reads OK / (OK + NG). Records and
+  the Excel export keep PASS / FAIL / ERROR.
+
 ### Fixed
 - A refused Auto Mode start (no camera, no system, controller refused) or a
   camera loss during Auto Mode unchecked the box with signals blocked, which

@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.color_baseline_rebuild_dialog import (
     ColorBaselineRebuildDialog,
 )
@@ -131,7 +132,7 @@ class InspectionVersionWorkspace(QWidget):
         self.production_summary = QLabel("目前正式組合：—")
         self.production_summary.setWordWrap(True)
         self.production_summary.setStyleSheet(
-            "background:#edf6ed;color:#246b36;border:1px solid #bad8bf;border-radius:6px;padding:10px;font-weight:600;"
+            f"background:{theme.OK.soft};color:{theme.OK.on_soft};border:1px solid {theme.OK.border};border-radius:6px;padding:10px;font-weight:600;"
         )
         layout.addWidget(self.production_summary)
 
@@ -192,7 +193,7 @@ class InspectionVersionWorkspace(QWidget):
         self.component_details = QLabel("請選取模型或顏色版本。")
         self.component_details.setWordWrap(True)
         self.component_details.setMaximumHeight(90)
-        self.component_details.setStyleSheet("background:#eef2f6;border:1px solid #c8d1dc;padding:8px;")
+        self.component_details.setStyleSheet(f"background:{theme.CANVAS};border:1px solid {theme.BORDER};padding:8px;")
         layout.addWidget(self.component_details)
         actions = QHBoxLayout()
         actions.addStretch(1)
@@ -218,7 +219,7 @@ class InspectionVersionWorkspace(QWidget):
         self.candidate_color_summary.setObjectName("CandidateColorConfigurationSummary")
         self.candidate_color_summary.setWordWrap(True)
         self.candidate_color_summary.setStyleSheet(
-            "QLabel { background: #eef5ff; border: 1px solid #b8cce8; "
+            f"QLabel {{ background: {theme.PRIMARY_SOFT}; border: 1px solid {theme.AUX_BLUE}; "
             "border-radius: 4px; padding: 8px; }"
         )
         self.candidate_version_edit = QLineEdit()
@@ -289,7 +290,7 @@ class InspectionVersionWorkspace(QWidget):
         self.acceptance_summary = QLabel("驗收資料：—")
         self.acceptance_summary.setWordWrap(True)
         self.acceptance_summary.setStyleSheet(
-            "background:#fff7e8;color:#8a5a00;border:1px solid #ead3a3;border-radius:6px;padding:10px;"
+            f"background:{theme.WARN.soft};color:{theme.WARN.on_soft};border:1px solid {theme.WARN.border};border-radius:6px;padding:10px;"
         )
         layout.addWidget(self.acceptance_summary)
         validation_actions = QHBoxLayout()
@@ -300,8 +301,8 @@ class InspectionVersionWorkspace(QWidget):
         self.quick_validation_button = QPushButton("驗收選取版本")
         self.quick_validation_button.setEnabled(False)
         self.quick_validation_button.setStyleSheet(
-            "QPushButton { background:#006f5f;color:white;padding:7px 16px; }"
-            "QPushButton:disabled { background:#9ba8a5;color:#eef2f1; }"
+            f"QPushButton {{ background:{theme.PRIMARY};color:white;padding:7px 16px; }}"
+            f"QPushButton:disabled {{ background:{theme.DISABLED_FILL};color:{theme.DISABLED_TEXT}; }}"
         )
         self.quick_validation_button.clicked.connect(
             self._request_quick_validation

@@ -36,6 +36,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.i18n import normalize_language, tr
 from app.gui.model_update_status_dialog import ModelUpdateStatusDialog
 from core.services.deployment_liveness import DeploymentLivenessReader
@@ -79,7 +80,7 @@ class TrainingWorkspacePage(QWidget):
         header.addWidget(self.back_button)
         self.target_label = QLabel()
         self.target_label.setStyleSheet(
-            "color: #245b8f; font-size: 11pt; font-weight: 600;"
+            f"color: {theme.PRIMARY}; font-size: 11pt; font-weight: 600;"
         )
         header.addStretch()
         header.addWidget(self.target_label)
@@ -91,7 +92,7 @@ class TrainingWorkspacePage(QWidget):
 
         self.launch_hint = QLabel()
         self.launch_hint.setWordWrap(True)
-        self.launch_hint.setStyleSheet("color: #6b7280; font-size: 9pt;")
+        self.launch_hint.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 9pt;")
         layout.addWidget(self.launch_hint)
 
         self._apply_language()

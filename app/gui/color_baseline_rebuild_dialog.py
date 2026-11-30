@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.gui import theme
 from app.gui.color_baseline_exclusions_dialog import (
     ColorBaselineExclusionsDialog,
 )
@@ -260,7 +261,7 @@ class ColorBaselineRebuildDialog(QDialog):
         self.evidence_label = QLabel("證據來源會在開始重建後顯示。")
         self.evidence_label.setWordWrap(True)
         self.evidence_label.setStyleSheet(
-            "background:#eef6ff;color:#174f78;border:1px solid #b8d4ea;"
+            f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};border:1px solid {theme.AUX_BLUE};"
             "border-radius:5px;padding:8px;"
         )
         layout.addWidget(self.evidence_label)
@@ -299,7 +300,7 @@ class ColorBaselineRebuildDialog(QDialog):
         self.next_step_label.setWordWrap(True)
         self.next_step_label.setVisible(False)
         self.next_step_label.setStyleSheet(
-            "background:#eaf4ff;color:#174f78;border:1px solid #a8cbe5;"
+            f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};border:1px solid {theme.AUX_BLUE};"
             "border-radius:5px;padding:8px;font-weight:600;"
         )
         layout.addWidget(self.next_step_label)
@@ -310,7 +311,7 @@ class ColorBaselineRebuildDialog(QDialog):
         )
         warning.setWordWrap(True)
         warning.setStyleSheet(
-            "background:#fff7e8;color:#8a5a00;border:1px solid #ead3a3;border-radius:5px;padding:8px;"
+            f"background:{theme.WARN.soft};color:{theme.WARN.on_soft};border:1px solid {theme.WARN.border};border-radius:5px;padding:8px;"
         )
         layout.addWidget(warning)
 

@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.inspection_release_presentation import (
     format_component_summary,
     format_local_timestamp,
@@ -89,7 +90,7 @@ class InspectionReleasesDialog(QDialog):
 
         self.active_label = QLabel("目前套用：讀取中…")
         self.active_label.setStyleSheet(
-            "font-weight: 600; color: #0f766e; padding: 6px;"
+            f"font-weight: 600; color: {theme.OK.on_soft}; padding: 6px;"
         )
         layout.addWidget(self.active_label)
 
@@ -105,7 +106,7 @@ class InspectionReleasesDialog(QDialog):
 
         self.details = QLabel("選取組合版本以查看驗收規則。")
         self.details.setWordWrap(True)
-        self.details.setStyleSheet("background: #f3f4f6; padding: 8px;")
+        self.details.setStyleSheet(f"background: {theme.CANVAS}; padding: 8px;")
         layout.addWidget(self.details)
 
         actions = QHBoxLayout()

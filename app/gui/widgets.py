@@ -368,13 +368,13 @@ class AutoPhaseBanner(QLabel):
             "auto_phase_inspecting",
             theme.WARN.fill,
             theme.WARN.on_fill,
-            "#F4A97A",
+            f"{theme.WARN.border}",
         ),
         "INSPECTING": (
             "auto_phase_inspecting",
             theme.WARN.fill,
             theme.WARN.on_fill,
-            "#F4A97A",
+            f"{theme.WARN.border}",
         ),
     }
     # States whose display is owned by set_result() — the banner must not
@@ -612,13 +612,13 @@ class OperatorGuidanceCard(QFrame):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(6)
 
-        self._headline.setFont(QFont("Microsoft JhengHei", 14, QFont.Bold))
+        self._headline.setFont(theme.ui_font(14, bold=True))
         self._headline.setWordWrap(True)
 
-        self._action.setFont(QFont("Microsoft JhengHei", 10, QFont.Bold))
+        self._action.setFont(theme.ui_font(10, bold=True))
         self._action.setWordWrap(True)
 
-        self._details.setFont(QFont("Microsoft JhengHei", 9))
+        self._details.setFont(theme.ui_font(9))
         self._details.setWordWrap(True)
 
         layout.addWidget(self._headline)
@@ -1229,18 +1229,18 @@ class ResultDisplayWidget(QWidget):
     def _setup_ui(self) -> None:
         layout = QVBoxLayout()
 
-        self._title.setFont(QFont("Microsoft JhengHei", 12, QFont.Bold))
-        self._title.setStyleSheet("color: #2c3e50; margin-bottom: 10px;")
+        self._title.setFont(theme.ui_font(12, bold=True))
+        self._title.setStyleSheet(f"color: {theme.TEXT}; margin-bottom: 10px;")
 
         self._result_text.setFont(QFont("Consolas", 9))
         self._result_text.setStyleSheet(
-            """
-            QTextEdit {
+            f"""
+            QTextEdit {{
                 background-color: #ffffff;
-                border: 1px solid #dee2e6;
+                border: 1px solid {theme.BORDER};
                 border-radius: 4px;
                 padding: 8px;
-            }
+            }}
             """
         )
         self._result_text.setReadOnly(True)

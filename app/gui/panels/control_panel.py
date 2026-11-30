@@ -30,6 +30,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.i18n import LANGUAGE_LABELS, normalize_language, tr
 from app.gui.widgets import ToggleSwitch
 
@@ -461,7 +462,7 @@ class _PinDialog(QDialog):
         layout.addWidget(self._pin_edit)
 
         self._error_label = QLabel("")
-        self._error_label.setStyleSheet("color: #b42318; font-size: 9pt;")
+        self._error_label.setStyleSheet(f"color: {theme.NG.on_soft}; font-size: 9pt;")
         layout.addWidget(self._error_label)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -519,7 +520,7 @@ class _ChangePinDialog(QDialog):
         layout.addWidget(self._confirm)
 
         self._msg = QLabel("")
-        self._msg.setStyleSheet("color: #b42318; font-size: 9pt;")
+        self._msg.setStyleSheet(f"color: {theme.NG.on_soft}; font-size: 9pt;")
         self._msg.setWordWrap(True)
         layout.addWidget(self._msg)
 
@@ -1063,7 +1064,7 @@ class ControlPanel(QGroupBox):
 
         self.auto_mode_status_label = QLabel("")
         self.auto_mode_status_label.setStyleSheet(
-            "color: #0369a1; font-size: 9pt; padding: 2px 4px;"
+            f"color: {theme.PRIMARY}; font-size: 9pt; padding: 2px 4px;"
         )
         self.auto_mode_status_label.setWordWrap(True)
         layout.addWidget(self.auto_mode_status_label)
@@ -1152,7 +1153,7 @@ class ControlPanel(QGroupBox):
         self.pick_image_btn.clicked.connect(self.pick_image_requested.emit)
 
         self.image_path_label = QLabel("No image selected")
-        self.image_path_label.setStyleSheet("color: #6b7280; font-size: 9pt;")
+        self.image_path_label.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 9pt;")
         self.image_path_label.setWordWrap(True)
 
         # Ghost widget: referenced externally but not shown (pick_image_btn already replaces selection)
@@ -1179,7 +1180,7 @@ class ControlPanel(QGroupBox):
         )
         self.version_workflow_label.setWordWrap(True)
         self.version_workflow_label.setStyleSheet(
-            "background:#eef6ff;color:#245b8f;border:1px solid #c7ddf2;"
+            f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};border:1px solid {theme.AUX_BLUE};"
             "border-radius:6px;padding:10px;font-weight:600;"
         )
         debug_layout.addWidget(self.version_workflow_label)
@@ -1187,7 +1188,7 @@ class ControlPanel(QGroupBox):
         self.current_combination_label = QLabel("目前正式組合：—")
         self.current_combination_label.setWordWrap(True)
         self.current_combination_label.setStyleSheet(
-            "background:#edf6ed;color:#246b36;border:1px solid #bad8bf;"
+            f"background:{theme.OK.soft};color:{theme.OK.on_soft};border:1px solid {theme.OK.border};"
             "border-radius:6px;padding:10px;font-weight:600;"
         )
         debug_layout.addWidget(self.current_combination_label)
@@ -1225,7 +1226,7 @@ class ControlPanel(QGroupBox):
 
         self.output_path_label = QLabel("Output: --")
         self.output_path_label.setStyleSheet(
-            "color: #6b7280; font-size: 8pt; padding: 2px 4px;"
+            f"color: {theme.TEXT_MUTED}; font-size: 8pt; padding: 2px 4px;"
         )
         self.output_path_label.setWordWrap(True)
         self.output_path_label.setToolTip("Current result output directory")
@@ -1269,7 +1270,7 @@ class ControlPanel(QGroupBox):
         )
         self.improvement_workflow_label.setWordWrap(True)
         self.improvement_workflow_label.setStyleSheet(
-            "background:#fff7e8;color:#8a5a00;border:1px solid #ead3a3;"
+            f"background:{theme.WARN.soft};color:{theme.WARN.on_soft};border:1px solid {theme.WARN.border};"
             "border-radius:6px;padding:10px;font-weight:600;"
         )
         retraining_layout.addWidget(self.improvement_workflow_label)
@@ -1311,13 +1312,13 @@ class ControlPanel(QGroupBox):
         calib_layout.setSpacing(6)
 
         self._calib_hint_label = QLabel()
-        self._calib_hint_label.setStyleSheet("color: #6b7280; font-size: 8pt;")
+        self._calib_hint_label.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 8pt;")
         self._calib_hint_label.setWordWrap(True)
         calib_layout.addWidget(self._calib_hint_label)
 
         self._calib_target_label = QLabel()
         self._calib_target_label.setStyleSheet(
-            "color:#245b8f;font-size:8pt;font-weight:600;"
+            f"color:{theme.PRIMARY};font-size:8pt;font-weight:600;"
         )
         calib_layout.addWidget(self._calib_target_label)
 
@@ -1327,7 +1328,7 @@ class ControlPanel(QGroupBox):
         calib_layout.addWidget(self._calib_empty_btn)
 
         self._calib_empty_val = QLabel("Empty area: --")
-        self._calib_empty_val.setStyleSheet("font-size: 8pt; color: #374151;")
+        self._calib_empty_val.setStyleSheet(f"font-size: 8pt; color: {theme.TEXT};")
         calib_layout.addWidget(self._calib_empty_val)
 
         self._calib_product_btn = QPushButton("Sample Product")
@@ -1336,11 +1337,11 @@ class ControlPanel(QGroupBox):
         calib_layout.addWidget(self._calib_product_btn)
 
         self._calib_product_val = QLabel("Product area: --")
-        self._calib_product_val.setStyleSheet("font-size: 8pt; color: #374151;")
+        self._calib_product_val.setStyleSheet(f"font-size: 8pt; color: {theme.TEXT};")
         calib_layout.addWidget(self._calib_product_val)
 
         self._calib_threshold_val = QLabel("Threshold: --")
-        self._calib_threshold_val.setStyleSheet("font-size: 8pt; font-weight: bold; color: #1d4ed8;")
+        self._calib_threshold_val.setStyleSheet(f"font-size: 8pt; font-weight: bold; color: {theme.PRIMARY};")
         calib_layout.addWidget(self._calib_threshold_val)
 
         self._calib_apply_btn = QPushButton("Apply Threshold")

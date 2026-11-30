@@ -28,6 +28,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.gui import theme
 from app.gui.i18n import normalize_language, tr
 from core.services.auto_calibrator import (
     CalibrationOutcome,
@@ -164,7 +165,7 @@ class CalibrationDialog(QDialog):
 
         self._sample_hint = QLabel(self._t("calib_sample_hint"))
         self._sample_hint.setWordWrap(True)
-        self._sample_hint.setStyleSheet("color: #6b7280; font-size: 8pt;")
+        self._sample_hint.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 8pt;")
         layout.addWidget(self._sample_hint)
 
         form = QFormLayout()

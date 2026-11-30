@@ -24,6 +24,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.async_image_service import (
     IMAGE_STATUS_CORRUPT,
     IMAGE_STATUS_LOADED,
@@ -126,7 +127,7 @@ class ReviewSelectionGallery(QWidget):
 
         toolbar = QHBoxLayout()
         self.summary_label = QLabel()
-        self.summary_label.setStyleSheet("font-size:11pt;font-weight:bold;color:#243447;")
+        self.summary_label.setStyleSheet(f"font-size:11pt;font-weight:bold;color:{theme.TEXT};")
         toolbar.addWidget(self.summary_label)
         toolbar.addStretch()
         self.filter_combo = QComboBox()
@@ -188,11 +189,11 @@ class ReviewSelectionGallery(QWidget):
         self.thumbnail_list.setWordWrap(True)
         self.thumbnail_list.setSelectionMode(QAbstractItemView.SingleSelection)
         self.thumbnail_list.setStyleSheet(
-            "QListWidget { background:#f6f8fb;border:1px solid #d0d5dd; }"
-            "QListWidget::item { border:1px solid #c8d0da;border-radius:8px;"
-            "padding:6px;color:#243447; }"
-            "QListWidget::item:hover { border:2px solid #5b8fc9; }"
-            "QListWidget::item:selected { border:2px solid #2563a6;color:#243447; }"
+            f"QListWidget {{ background:{theme.CANVAS};border:1px solid {theme.BORDER}; }}"
+            f"QListWidget::item {{ border:1px solid {theme.BORDER};border-radius:8px;"
+            f"padding:6px;color:{theme.TEXT}; }}"
+            f"QListWidget::item:hover {{ border:2px solid {theme.PRIMARY}; }}"
+            f"QListWidget::item:selected {{ border:2px solid {theme.PRIMARY};color:{theme.TEXT}; }}"
             "QListWidget::indicator { width:22px;height:22px; }"
         )
         self.thumbnail_list.itemChanged.connect(self._on_item_changed)
@@ -327,8 +328,8 @@ class ReviewSelectionGallery(QWidget):
                 item.setCheckState(
                     Qt.Checked if row_index in self._selected_indices else Qt.Unchecked
                 )
-                item.setBackground(QColor("#eef6ff" if reviewed else "#fff7ed"))
-                item.setForeground(QColor("#243447"))
+                item.setBackground(QColor(f"{theme.PRIMARY_SOFT}" if reviewed else f"{theme.WARN.soft}"))
+                item.setForeground(QColor(f"{theme.TEXT}"))
                 self._apply_item_check_style(item)
                 item.setIcon(
                     _placeholder_icon(
@@ -444,12 +445,12 @@ class ReviewSelectionGallery(QWidget):
         item.setText(f"{prefix}\n{base_text}")
         item.setBackground(
             QColor(
-                "#b7ebc6"
+                f"{theme.OK.border}"
                 if checked
-                else ("#eef6ff" if bool(item.data(REVIEWED_ROLE)) else "#fff7ed")
+                else (f"{theme.PRIMARY_SOFT}" if bool(item.data(REVIEWED_ROLE)) else f"{theme.WARN.soft}")
             )
         )
-        item.setForeground(QColor("#123c23" if checked else "#243447"))
+        item.setForeground(QColor(f"{theme.OK.on_soft}" if checked else f"{theme.TEXT}"))
         font = item.font()
         font.setBold(checked)
         item.setFont(font)

@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.dialog_geometry import configure_responsive_dialog
 from core.services.inspection_component_catalog import (
     InspectionComponentCatalog,
@@ -99,7 +100,7 @@ class InspectionComponentsDialog(QDialog):
         )
         title.setWordWrap(True)
         title.setStyleSheet(
-            "background:#243447;color:white;padding:12px;"
+            f"background:{theme.PRIMARY};color:white;padding:12px;"
             "font-size:12pt;font-weight:600;"
         )
         layout.addWidget(title)
@@ -150,7 +151,7 @@ class InspectionComponentsDialog(QDialog):
         self.details_label = QLabel("請選取一個模型或顏色版本。")
         self.details_label.setWordWrap(True)
         self.details_label.setStyleSheet(
-            "background:#eef2f6;border:1px solid #c8d1dc;"
+            f"background:{theme.CANVAS};border:1px solid {theme.BORDER};"
             "padding:8px;min-height:48px;"
         )
         layout.addWidget(self.details_label)
@@ -282,12 +283,12 @@ class InspectionComponentsDialog(QDialog):
                 str(record.source_path),
             )
             background = (
-                QColor("#dff3e4") if record.status == "DEPLOYED" else None
+                QColor(f"{theme.OK.soft}") if record.status == "DEPLOYED" else None
             )
             if record.status == "DEFAULT":
-                background = QColor("#eaf3ff")
+                background = QColor(f"{theme.PRIMARY_SOFT}")
             if record.status == "REVOKED" or not record.can_compose:
-                background = QColor("#fde2e2")
+                background = QColor(f"{theme.NG.soft}")
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 item.setData(COMPONENT_ROLE, record)

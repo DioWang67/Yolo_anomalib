@@ -28,6 +28,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.gui import theme
 from app.gui.golden_sample_view import GoldenEvidenceView, color_label, position_label
 from core.services.color_preflight_runner import ColorPreflightUnavailable, read_station_config, resolve_color_model
 from core.services.golden_sample import (
@@ -423,12 +424,12 @@ class GoldenSampleDialog(QDialog):
         self.setWindowTitle("Golden sample 顏色穩定性檢查")
         self.resize(1080, 850)
         self.setStyleSheet(
-            "QDialog {background: #f3f6fa;} QPushButton {padding: 9px 14px;}"
-            "QPushButton#startGolden {background: #176c4b; color: white; font-weight: bold;"
+            f"QDialog {{background: {theme.CANVAS};}} QPushButton {{padding: 9px 14px;}}"
+            f"QPushButton#startGolden {{background: {theme.PRIMARY}; color: white; font-weight: bold;"
             " border-radius: 5px; font-size: 17px; padding: 14px 18px;}"
-            "QPushButton#startGolden:disabled {background: #acbab3;}"
+            f"QPushButton#startGolden:disabled {{background: {theme.DISABLED_FILL};}}"
             "QCheckBox#confirmSample {font-size: 15px; padding: 10px; background: white;"
-            " border: 1px solid #c6d3e0; border-radius: 5px;}"
+            f" border: 1px solid {theme.BORDER}; border-radius: 5px;}}"
         )
         layout = QVBoxLayout(self)
         self._verdict = QLabel("待檢查 — 尚未確認本次開線條件")
@@ -437,7 +438,7 @@ class GoldenSampleDialog(QDialog):
         layout.addWidget(self._verdict)
         self._reference_label = QLabel()
         self._reference_label.setWordWrap(True)
-        self._reference_label.setStyleSheet("color: #42556b;")
+        self._reference_label.setStyleSheet(f"color: {theme.TEXT};")
         layout.addWidget(self._reference_label)
         self._readiness_label = QLabel()
         self._readiness_label.setWordWrap(True)
@@ -501,7 +502,7 @@ class GoldenSampleDialog(QDialog):
         form.addRow("連拍波動上限 ΔE76", self._repeatability)
         self._measured_hint = QLabel()
         self._measured_hint.setWordWrap(True)
-        self._measured_hint.setStyleSheet("color: #42556b;")
+        self._measured_hint.setStyleSheet(f"color: {theme.TEXT};")
         form.addRow(self._measured_hint)
         self._engineering = QCheckBox("已確認環境正常（上限將依實測提議，可自行調整）")
         form.addRow(self._engineering)
@@ -606,19 +607,19 @@ class GoldenSampleDialog(QDialog):
         except Exception as exc:  # noqa: BLE001 - a broken host must not brick the dialog
             self._ready = False
             self._readiness_label.setText(f"無法確認站點狀態：{exc}")
-            self._readiness_label.setStyleSheet("color: #8a4200;")
+            self._readiness_label.setStyleSheet(f"color: {theme.WARN.on_soft};")
             self._update_start_enabled()
             return
         blocking = [check for check in checks if not check.ok]
         self._ready = not blocking
         if self._ready:
             self._readiness_label.setText("✓ 站點條件就緒：" + "、".join(c.label for c in checks))
-            self._readiness_label.setStyleSheet("color: #155b3f;")
+            self._readiness_label.setStyleSheet(f"color: {theme.OK.on_soft};")
         else:
             self._readiness_label.setText(
                 "尚未就緒 — " + "；".join(f"{c.label}：{c.hint}" for c in blocking)
             )
-            self._readiness_label.setStyleSheet("color: #8a4200; font-weight: bold;")
+            self._readiness_label.setStyleSheet(f"color: {theme.WARN.on_soft}; font-weight: bold;")
         self._update_start_enabled()
 
     def _toggle_maintenance(self, expanded):
@@ -889,9 +890,9 @@ class GoldenSampleDialog(QDialog):
                 self._table.setItem(index, column, QTableWidgetItem(value))
 
     def _style_verdict(self, state):
-        background, foreground = {"waiting": ("#e8eef6", "#243b53"),
-                                  "ok": ("#e0f2e9", "#155b3f"),
-                                  "attention": ("#fff0df", "#8a4200")}[state]
+        background, foreground = {"waiting": (f"{theme.CANVAS}", f"{theme.TEXT}"),
+                                  "ok": (f"{theme.OK.soft}", f"{theme.OK.on_soft}"),
+                                  "attention": (f"{theme.WARN.soft}", f"{theme.WARN.on_soft}")}[state]
         self._verdict.setStyleSheet(f"font-size: 20px; font-weight: bold; padding: 12px;"
                                    f"border-radius: 6px; background: {background}; color: {foreground};")
 

@@ -27,6 +27,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.dialog_geometry import configure_responsive_dialog
 from app.gui.processing_summary_view_model import ProcessingSummaryViewModel
 
@@ -139,7 +140,7 @@ class ProcessingBatchDialog(QDialog):
         root_layout.addWidget(body_scroll, 1)
 
         title = QLabel(self._text("Processing Summary", "Processing Summary"))
-        title.setStyleSheet("font-size:20pt;font-weight:bold;color:#20354a;")
+        title.setStyleSheet(f"font-size:20pt;font-weight:bold;color:{theme.TEXT};")
         layout.addWidget(title)
 
         metadata = QLabel(
@@ -156,20 +157,20 @@ class ProcessingBatchDialog(QDialog):
                     f" | Annotation {self.view_model.annotation_fix_count} | Class Fix {self.view_model.class_fix_count}",
                 )
             )
-        metadata.setStyleSheet("color:#5b6573;font-size:10.5pt;")
+        metadata.setStyleSheet(f"color:{theme.TEXT_MUTED};font-size:10.5pt;")
         layout.addWidget(metadata)
 
         execution_details = getattr(self.view_model, "execution_details", "")
         self.execution_details_label = QLabel(execution_details)
         self.execution_details_label.setWordWrap(True)
-        self.execution_details_label.setStyleSheet("color:#5b6573;font-size:9.5pt;")
+        self.execution_details_label.setStyleSheet(f"color:{theme.TEXT_MUTED};font-size:9.5pt;")
         self.execution_details_label.setVisible(bool(execution_details))
         layout.addWidget(self.execution_details_label)
 
         summary = QFrame()
         summary.setObjectName("ProcessingSummaryPanel")
         summary.setStyleSheet(
-            "QFrame#ProcessingSummaryPanel { background:white;border:1px solid #d8dee6;"
+            f"QFrame#ProcessingSummaryPanel {{ background:white;border:1px solid {theme.BORDER};"
             "border-radius:8px; }"
         )
         grid = QGridLayout(summary)
@@ -182,17 +183,17 @@ class ProcessingBatchDialog(QDialog):
             card = QFrame()
             card.setObjectName(f"Metric_{metric.key}")
             card.setStyleSheet(
-                f"QFrame#Metric_{metric.key} {{ background:#f7f9fc;"
-                "border:1px solid #e1e6ed;border-radius:7px; }"
+                f"QFrame#Metric_{metric.key} {{ background:{theme.CANVAS};"
+                f"border:1px solid {theme.BORDER};border-radius:7px; }}"
             )
             card_layout = QVBoxLayout(card)
             card_layout.setContentsMargins(12, 10, 12, 10)
             label = QLabel(metric.label)
             label.setAlignment(Qt.AlignCenter)
-            label.setStyleSheet("color:#5b6573;border:0;")
+            label.setStyleSheet(f"color:{theme.TEXT_MUTED};border:0;")
             value = QLabel(str(metric.value))
             value.setAlignment(Qt.AlignCenter)
-            value.setStyleSheet("font-size:22pt;font-weight:bold;color:#20354a;border:0;")
+            value.setStyleSheet(f"font-size:22pt;font-weight:bold;color:{theme.TEXT};border:0;")
             card_layout.addWidget(label)
             card_layout.addWidget(value)
             grid.addWidget(card, row, column)
@@ -200,7 +201,7 @@ class ProcessingBatchDialog(QDialog):
         layout.addWidget(summary)
 
         warning_title = QLabel(self._text("Warnings", "Warnings"))
-        warning_title.setStyleSheet("font-size:12pt;font-weight:bold;color:#344054;")
+        warning_title.setStyleSheet(f"font-size:12pt;font-weight:bold;color:{theme.TEXT};")
         layout.addWidget(warning_title)
         warning_text = "\n".join(f"• {warning}" for warning in self.view_model.warnings)
         if not warning_text:
@@ -208,7 +209,7 @@ class ProcessingBatchDialog(QDialog):
         self.warning_label = QLabel(warning_text)
         self.warning_label.setWordWrap(True)
         self.warning_label.setStyleSheet(
-            "background:#fff8e6;color:#6f4b00;border:1px solid #efd28a;"
+            f"background:{theme.WARN.soft};color:{theme.WARN.on_soft};border:1px solid {theme.WARN.border};"
             "border-radius:6px;padding:10px;"
         )
         layout.addWidget(self.warning_label)
@@ -216,9 +217,9 @@ class ProcessingBatchDialog(QDialog):
         self.start_button = QPushButton(self._text("Start Processing", "Start Processing"))
         self.start_button.setMinimumHeight(52)
         self.start_button.setStyleSheet(
-            "QPushButton { background:#237a3b;color:white;border:0;border-radius:6px;"
+            f"QPushButton {{ background:{theme.PRIMARY};color:white;border:0;border-radius:6px;"
             "font-size:13pt;font-weight:bold;padding:10px 18px; }"
-            "QPushButton:hover { background:#1d6932; }"
+            f"QPushButton:hover {{ background:{theme.PRIMARY_HOVER}; }}"
         )
         self.start_button.clicked.connect(self._start_processing)
         layout.addWidget(self.start_button)
@@ -230,7 +231,7 @@ class ProcessingBatchDialog(QDialog):
         self.advanced_button = QPushButton(self._text("Advanced ▼", "Advanced ▼"))
         self.advanced_button.setCheckable(True)
         self.advanced_button.setStyleSheet(
-            "QPushButton { text-align:left;background:transparent;color:#365f87;"
+            f"QPushButton {{ text-align:left;background:transparent;color:{theme.PRIMARY};"
             "border:0;font-weight:bold;padding:6px; }"
         )
         self.advanced_button.toggled.connect(self._toggle_advanced)
@@ -255,7 +256,7 @@ class ProcessingBatchDialog(QDialog):
         panel = QFrame()
         panel.setObjectName("AdvancedPanel")
         panel.setStyleSheet(
-            "QFrame#AdvancedPanel { background:#f7f9fc;border:1px solid #d8dee6;"
+            f"QFrame#AdvancedPanel {{ background:{theme.CANVAS};border:1px solid {theme.BORDER};"
             "border-radius:7px; }"
         )
         buttons = QHBoxLayout(panel)
@@ -299,18 +300,18 @@ class ProcessingBatchDialog(QDialog):
         panel = QFrame()
         panel.setObjectName("ExecutionReportPanel")
         panel.setStyleSheet(
-            "QFrame#ExecutionReportPanel { background:#f7f9fc;"
-            "border:1px solid #c8d2df;border-radius:7px; }"
+            f"QFrame#ExecutionReportPanel {{ background:{theme.CANVAS};"
+            f"border:1px solid {theme.BORDER};border-radius:7px; }}"
         )
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(12, 10, 12, 10)
         self.report_status_label = QLabel()
         self.report_status_label.setStyleSheet(
-            "font-size:12pt;font-weight:bold;color:#20354a;border:0;"
+            f"font-size:12pt;font-weight:bold;color:{theme.TEXT};border:0;"
         )
         self.report_summary_label = QLabel()
         self.report_summary_label.setWordWrap(True)
-        self.report_summary_label.setStyleSheet("color:#344054;border:0;")
+        self.report_summary_label.setStyleSheet(f"color:{theme.TEXT};border:0;")
         self.event_log_view = QPlainTextEdit()
         self.event_log_view.setObjectName("ProcessingEventLog")
         self.event_log_view.setReadOnly(True)
@@ -319,12 +320,12 @@ class ProcessingBatchDialog(QDialog):
         self.report_path_label = QLabel()
         self.report_path_label.setWordWrap(True)
         self.report_path_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.report_path_label.setStyleSheet("color:#365f87;border:0;")
+        self.report_path_label.setStyleSheet(f"color:{theme.PRIMARY};border:0;")
         self.color_version_title = QLabel(
             self._text("顏色設定版本", "Color Configuration Versions")
         )
         self.color_version_title.setStyleSheet(
-            "font-size:11pt;font-weight:bold;color:#20354a;border:0;"
+            f"font-size:11pt;font-weight:bold;color:{theme.TEXT};border:0;"
         )
         self.color_version_table = QTableWidget(0, 6)
         self.color_version_table.setObjectName("ColorVersionHistoryTable")

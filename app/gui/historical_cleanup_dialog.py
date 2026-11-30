@@ -27,6 +27,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.dialog_geometry import configure_responsive_dialog
 from app.gui.historical_cleanup_view_model import HistoricalCleanupViewModel
 from tools.historical_cleanup import CleanupDecisionError, HistoricalCleanupError
@@ -67,7 +68,7 @@ class HistoricalCleanupDialog(QDialog):
         root.setSpacing(10)
 
         title = QLabel(self.windowTitle())
-        title.setStyleSheet("font-size:18pt;font-weight:bold;color:#20354a;")
+        title.setStyleSheet(f"font-size:18pt;font-weight:bold;color:{theme.TEXT};")
         root.addWidget(title)
         stats = self.view_model.planner_statistics
         self.summary_label = QLabel(
@@ -211,7 +212,7 @@ class HistoricalCleanupDialog(QDialog):
     def _panel() -> QFrame:
         panel = QFrame()
         panel.setStyleSheet(
-            "QFrame {background:white;border:1px solid #d8dee6;border-radius:7px;}"
+            f"QFrame {{background:white;border:1px solid {theme.BORDER};border-radius:7px;}}"
         )
         return panel
 
