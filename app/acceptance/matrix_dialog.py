@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -838,12 +837,9 @@ def _excluded_item() -> QTableWidgetItem:
 
 def _next_release_version(releases) -> str:
     """Return a collision-free human version for one product/area."""
-    patches = []
-    for release in releases:
-        match = re.fullmatch(r"inspection-v1\.0\.(\d+)", release.display_version.strip())
-        if match:
-            patches.append(int(match.group(1)))
-    return f"inspection-v1.0.{max(patches, default=0) + 1}"
+    from core.services.retrain_release_candidate import next_release_display_version
+
+    return next_release_display_version(releases)
 
 
 def _format_rate(value: float | None) -> str:

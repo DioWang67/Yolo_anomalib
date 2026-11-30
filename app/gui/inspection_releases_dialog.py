@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -423,15 +422,9 @@ class InspectionReleasesDialog(QDialog):
         )
 
     def _next_release_version(self) -> str:
-        patches = []
-        for release in self._releases:
-            match = re.fullmatch(
-                r"inspection-v1\.0\.(\d+)",
-                release.display_version.strip(),
-            )
-            if match:
-                patches.append(int(match.group(1)))
-        return f"inspection-v1.0.{max(patches, default=0) + 1}"
+        from core.services.retrain_release_candidate import next_release_display_version
+
+        return next_release_display_version(self._releases)
 
     def _guard_idle(self) -> bool:
         if not self.is_inspection_running():

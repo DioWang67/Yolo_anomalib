@@ -134,6 +134,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the board should hold and what it does hold read as two adjacent lines. `LR:`
   is no longer conditional on a colour check having run.
 
+- Engineering's 資料與補訓 tab becomes 模型補訓: one page that walks the newest
+  batch of the selected product through five steps (pick NG, label, train and
+  gates, accept the candidate release, go live), each showing the batch's real
+  state and, when stuck, why. After a deploy the line does not run yet, the
+  page creates a DRAFT release that swaps only the YOLO model and keeps every
+  other component of the active release
+  (`core/services/retrain_release_candidate.py`), once per weight hash and
+  only inside an engineering session. Step 3 lists the deploy gates from the
+  deployment manifest (`core/services/deployment_gates.py`); a failed gate
+  still shows only the training program's error text, because nothing else is
+  persisted. Step 5 activates the candidate through the store's policy and
+  compare-and-swap, refusing while inspection runs. The three places that
+  proposed `inspection-v1.0.N` now share one numbering function.
+
 ### Fixed
 - A refused Auto Mode start (no camera, no system, controller refused) or a
   camera loss during Auto Mode unchecked the box with signals blocked, which

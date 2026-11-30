@@ -1109,7 +1109,7 @@ class ControlPanel(QGroupBox):
         self.improvement_workspace = QWidget()
         self.equipment_workspace = QWidget()
         self.engineering_tabs.addTab(self.version_workspace, "版本與上線")
-        self.engineering_tabs.addTab(self.improvement_workspace, "資料與補訓")
+        self.engineering_tabs.addTab(self.improvement_workspace, "模型補訓")
         self.engineering_tabs.addTab(self.equipment_workspace, "設備與系統")
         root_layout.addWidget(self.engineering_tabs)
 
@@ -1119,6 +1119,7 @@ class ControlPanel(QGroupBox):
         improvement_layout = QVBoxLayout(self.improvement_workspace)
         improvement_layout.setContentsMargins(14, 14, 14, 14)
         improvement_layout.setSpacing(12)
+        self.improvement_layout = improvement_layout
         equipment_layout = QGridLayout(self.equipment_workspace)
         equipment_layout.setContentsMargins(14, 14, 14, 14)
         equipment_layout.setHorizontalSpacing(16)
@@ -1722,6 +1723,34 @@ class ControlPanel(QGroupBox):
         self.version_layout.insertWidget(0, workspace, 1)
         self.debug_group.hide()
 
+    def install_retraining_flow(self, page: QWidget) -> None:
+        """Put the step-by-step retraining page in the 模型補訓 tab.
+
+        The page's steps open the review workspace and the progress view
+        themselves, so the two launch buttons for them are hidden (kept for
+        their wiring and tests). The training workbench stays, below the
+        page, as the engineers' tool for new products.
+        """
+        layout = self.improvement_layout
+        for index in reversed(range(layout.count())):
+            if layout.itemAt(index).spacerItem() is not None:
+                layout.takeAt(index)
+        layout.insertWidget(0, page, 1)
+        self._retraining_flow_page = page
+        self.retraining_workspace_btn.hide()
+        self.training_workspace_btn.hide()
+        self.improvement_workflow_label.hide()
+        self._apply_retraining_group_title()
+
+    def _apply_retraining_group_title(self) -> None:
+        zh = self._language.lower().startswith("zh")
+        if getattr(self, "_retraining_flow_page", None) is not None:
+            self.retraining_group.setTitle("其他工具" if zh else "Other tools")
+        else:
+            self.retraining_group.setTitle(
+                "資料與補訓工作流" if zh else "Data & Retraining Workflow"
+            )
+
     def set_current_inspection_combination(self, summary: str) -> None:
         """Update the read-only production combination shown in Engineering."""
         self.current_combination_label.setText(summary.strip() or "目前正式組合：—")
@@ -1758,7 +1787,7 @@ class ControlPanel(QGroupBox):
             0, "版本與上線" if zh else "Versions & Deployment"
         )
         self.engineering_tabs.setTabText(
-            1, "資料與補訓" if zh else "Data & Retraining"
+            1, "模型補訓" if zh else "Retraining"
         )
         self.engineering_tabs.setTabText(
             2, "設備與系統" if zh else "Equipment & System"
@@ -1809,9 +1838,7 @@ class ControlPanel(QGroupBox):
         self.display_group.setTitle(
             "顯示與輸出" if zh else "Display & Output"
         )
-        self.retraining_group.setTitle(
-            "資料與補訓工作流" if zh else "Data & Retraining Workflow"
-        )
+        self._apply_retraining_group_title()
         self.improvement_workflow_label.setText(
             "資料複核  →  模型補訓／顏色校正  →  新模型／顏色版本"
             if zh

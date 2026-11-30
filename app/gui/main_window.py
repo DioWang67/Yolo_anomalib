@@ -100,6 +100,10 @@ from app.gui.panels.image_panel import ImagePanel  # noqa: E402
 from app.gui.panels.info_panel import InfoPanel  # noqa: E402
 from app.gui.panels.top_bar import StationTopBar  # noqa: E402
 from app.gui.preferences import PreferencesManager  # noqa: E402
+from app.gui.retraining_flow_page import (  # noqa: E402
+    RetrainingFlowPage,
+    RetrainingFlowSources,
+)
 from app.gui.theme import apply_application_theme  # noqa: E402
 from app.gui.utils import load_image_with_retry  # noqa: E402
 from app.gui.view_builder import (  # noqa: E402
@@ -311,6 +315,10 @@ class DetectionSystemGUI(
         self.control_panel.install_version_workspace(
             self.inspection_version_workspace
         )
+        # Sources are attached when Engineering first opens: resolving the
+        # training workspace is not worth doing on every launch.
+        self.retraining_flow_page = RetrainingFlowPage(language=self.current_language)
+        self.control_panel.install_retraining_flow(self.retraining_flow_page)
         self.engineering_settings_page = EngineeringSettingsPage(
             self.control_panel.engineering_panel,
             language=self.current_language,
@@ -443,6 +451,22 @@ class DetectionSystemGUI(
             lambda: self._run_engineering_action(
                 lambda: _open_training_review(self)
             )
+        )
+        self.retraining_flow_page.review_requested.connect(
+            lambda: self._run_engineering_action(
+                lambda: _open_training_review(self)
+            )
+        )
+        self.retraining_flow_page.progress_requested.connect(
+            lambda: self._run_engineering_action(self.show_training_workspace)
+        )
+        self.retraining_flow_page.quick_acceptance_requested.connect(
+            lambda release: self._run_engineering_action(
+                lambda: self._quick_accept_retrain_candidate(release)
+            )
+        )
+        self.retraining_flow_page.release_activated.connect(
+            self._on_inspection_release_activated
         )
         self.control_panel.engineering_settings_requested.connect(
             self.show_engineering_settings
@@ -604,6 +628,13 @@ class DetectionSystemGUI(
         self.refresh_engineering_version_summary()
         self.engineering_settings_page.clear_preview()
         self.workspace_stack.setCurrentWidget(self.engineering_settings_page)
+        # After the page switch: the flow page only writes (an auto candidate)
+        # inside an authenticated engineering session.
+        self._attach_retraining_flow_sources()
+        self.retraining_flow_page.set_scope(
+            self.product_combo.currentText(),
+            self.area_combo.currentText(),
+        )
         QTimer.singleShot(
             0,
             self.engineering_settings_page.back_button.setFocus,
@@ -707,6 +738,33 @@ class DetectionSystemGUI(
         """The top bar's product selector, routed through the atomic switch."""
         if self._select_scope(product, area, "", reason="scope_change"):
             self.log_message(f"切換產品：{product} / {area}")
+
+    def _attach_retraining_flow_sources(self) -> None:
+        """Give the retraining page its station sources, once."""
+        if getattr(self, "_retraining_flow_sources_attached", False):
+            return
+        try:
+            from core.workspace import load_workspace_paths
+
+            paths = load_workspace_paths()
+            sources = RetrainingFlowSources.for_station(
+                training_data=paths.training_data,
+                models_root=paths.inference_models,
+                station_data=paths.station_data,
+                is_inspection_running=self.is_detection_running,
+                is_authorized=self._engineering_session_active,
+            )
+        except (OSError, RuntimeError, ValueError) as exc:
+            self._logger.warning("Retraining flow page has no station sources: %s", exc)
+            return
+        self.retraining_flow_page.set_sources(sources)
+        self._retraining_flow_sources_attached = True
+
+    def _quick_accept_retrain_candidate(self, release: object) -> None:
+        """Run quick acceptance on the auto candidate, then show its result."""
+        self.open_quick_release_acceptance(release)
+        self.inspection_version_workspace.refresh()
+        self.retraining_flow_page.refresh(force=True)
 
     def _on_inspection_release_activated(self, _release: object) -> None:
         """Reload runtime state after an atomic release pointer change."""
@@ -1019,6 +1077,7 @@ class DetectionSystemGUI(
         # buttons the panel just named for its old layout.
         self.station_top_bar.set_language(self.current_language)
         self.engineering_settings_page.set_language(self.current_language)
+        self.retraining_flow_page.set_language(self.current_language)
         self.inspection_history_page.set_language(self.current_language)
         if self._training_workspace_page is not None:
             self._training_workspace_page.set_language(self.current_language)

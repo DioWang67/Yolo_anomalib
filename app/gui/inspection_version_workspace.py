@@ -988,14 +988,9 @@ class InspectionVersionWorkspace(QWidget):
                 self._color_revisions[f"color:{revision.revision_id}"] = revision
 
     def _next_release_version(self) -> str:
-        patches: list[int] = []
-        prefix = "inspection-v1.0."
-        for release in self._releases:
-            if release.display_version.startswith(prefix):
-                suffix = release.display_version[len(prefix) :]
-                if suffix.isdigit():
-                    patches.append(int(suffix))
-        return f"{prefix}{max(patches, default=0) + 1}"
+        from core.services.retrain_release_candidate import next_release_display_version
+
+        return next_release_display_version(self._releases)
 
     def _render_candidates(self) -> None:
         self.candidate_table.setRowCount(len(self._releases))
