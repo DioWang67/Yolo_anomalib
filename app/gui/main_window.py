@@ -63,26 +63,26 @@ from PyQt5.QtWidgets import (  # noqa: E402
     QApplication,
     QDialog,
     QFileDialog,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
     QShortcut,
-    QSplitter,
-    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from app.gui import theme  # noqa: E402
+from app.gui.auto_calibration_handler import AutoCalibrationHandlerMixin  # noqa: E402
 from app.gui.auto_inspection_controller import (  # noqa: E402
     DEFAULT_AUTO_TRIGGER_CONFIG,
     AutoInspectionController,
 )
-from app.gui.auto_calibration_handler import AutoCalibrationHandlerMixin  # noqa: E402
 from app.gui.calibration_handler import CalibrationHandlerMixin  # noqa: E402
+from app.gui.camera_handler import CameraHandlerMixin  # noqa: E402
 from app.gui.color_preflight_handler import (  # noqa: E402
     ColorPreflightHandlerMixin,
 )
-from app.gui.camera_handler import CameraHandlerMixin  # noqa: E402
 from app.gui.controller import DetectionController  # noqa: E402
 from app.gui.engineering_settings_page import EngineeringSettingsPage  # noqa: E402
 from app.gui.i18n import normalize_language, tr  # noqa: E402
@@ -98,7 +98,9 @@ from app.gui.model_config_dialog import ModelConfigDialog  # noqa: E402
 from app.gui.panels.control_panel import ControlPanel  # noqa: E402
 from app.gui.panels.image_panel import ImagePanel  # noqa: E402
 from app.gui.panels.info_panel import InfoPanel  # noqa: E402
+from app.gui.panels.top_bar import StationTopBar  # noqa: E402
 from app.gui.preferences import PreferencesManager  # noqa: E402
+from app.gui.theme import apply_application_theme  # noqa: E402
 from app.gui.utils import load_image_with_retry  # noqa: E402
 from app.gui.view_builder import (  # noqa: E402
     _open_inspection_releases,
@@ -106,7 +108,7 @@ from app.gui.view_builder import (  # noqa: E402
     _open_training_review,
     build_menu_bar,
 )
-from app.gui.widgets import CameraStatusIndicator  # noqa: E402
+from app.gui.widgets import CameraStatusIndicator, CurrentPageStack  # noqa: E402
 from core._version import __version__ as SYSTEM_VERSION  # noqa: E402
 from core.auto_trigger import (  # noqa: E402
     AutoTriggerConfig,
@@ -198,6 +200,7 @@ class DetectionSystemGUI(
         self._retraining_workspace: RetrainingWorkspaceHost | None = None
         self._retraining_workspace_key: tuple[str, ...] | None = None
         self._training_workspace_page: TrainingWorkspacePage | None = None
+        self._station_header_scope: tuple[str, str, str] | None = None
         self._workbench_processes: list[subprocess.Popen[str]] = []
         self._workbench_readers: list[WorkerOutputReader] = []
         # Models base path and settings
@@ -281,88 +284,18 @@ class DetectionSystemGUI(
     def init_ui(self):
         self.setWindowTitle(tr(self.current_language, "window_title"))
         self.setGeometry(100, 100, 1400, 900)
-        self.setStyleSheet(
-            """
-            QMainWindow {
-                background-color: #f4f6f8;
-            }
-            QWidget {
-                font-family: "Microsoft JhengHei", "Segoe UI", Arial;
-                color: #1f2933;
-            }
-            QPushButton {
-                background-color: #eef2f6;
-                color: #1f2933;
-                border: 1px solid #cbd5df;
-                padding: 8px 12px;
-                border-radius: 6px;
-                font-weight: 600;
-            }
-            QPushButton:hover {
-                background-color: #e4ebf2;
-                border-color: #9fb0c3;
-            }
-            QPushButton:pressed {
-                background-color: #d7e1ec;
-            }
-            QPushButton#primaryAction {
-                background-color: #16794c;
-                color: white;
-                border: none;
-            }
-            QPushButton#primaryAction:hover {
-                background-color: #12643f;
-            }
-            QPushButton#dangerAction {
-                background-color: #b42318;
-                color: white;
-                border: none;
-            }
-            QPushButton#dangerAction:hover {
-                background-color: #971d14;
-            }
-            QPushButton#secondaryAction {
-                background-color: #ffffff;
-                color: #243b53;
-                border: 1px solid #bcccdc;
-            }
-            QPushButton:disabled {
-                background-color: #d9e2ec;
-                color: #829ab1;
-                border-color: #d9e2ec;
-            }
-            QComboBox {
-                padding: 6px 10px;
-                border: 1px solid #bcccdc;
-                border-radius: 6px;
-                background-color: white;
-                min-width: 120px;
-            }
-            QComboBox:hover {
-                border-color: #829ab1;
-            }
-            QGroupBox {
-                font-weight: 700;
-                border: 1px solid #d9e2ec;
-                border-radius: 8px;
-                margin-top: 1ex;
-                padding-top: 12px;
-                background-color: #ffffff;
-            }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                left: 10px;
-                padding: 0 6px 0 6px;
-                color: #334e68;
-            }
-        """
-        )
-        self.workspace_stack = QStackedWidget()
+        # Installed on the application, not the window: parentless dialogs
+        # must get the CIS font too (see app.gui.theme).
+        apply_application_theme()
+        self.workspace_stack = CurrentPageStack()
         self.setCentralWidget(self.workspace_stack)
         self.inspection_workspace = QWidget()
         self.workspace_stack.addWidget(self.inspection_workspace)
         main_layout = QVBoxLayout(self.inspection_workspace)
-        main_splitter = QSplitter(Qt.Horizontal)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
+        self.station_top_bar = StationTopBar(self.inspection_workspace)
+        main_layout.addWidget(self.station_top_bar)
 
         # Instantiate Panels
         self.control_panel = ControlPanel(
@@ -395,16 +328,33 @@ class DetectionSystemGUI(
         self.workspace_stack.addWidget(self.engineering_settings_page)
         self.workspace_stack.addWidget(self.inspection_history_page)
 
-        # Add to Splitter
-        main_splitter.addWidget(self.control_panel)
-        main_splitter.addWidget(self.image_panel)
-        main_splitter.addWidget(self.info_panel)
+        # Station screen: image on the left, verdict column on the right. No
+        # splitter: an operator should not be able to drag the verdict away.
+        body = QHBoxLayout()
+        body.setContentsMargins(12, 10, 12, 8)
+        body.setSpacing(12)
+        body.addWidget(self.image_panel, 2)
+        self.info_panel.setMinimumWidth(380)
+        self.info_panel.setMaximumWidth(560)
+        body.addWidget(self.info_panel, 1)
+        main_layout.addLayout(body, 1)
 
-        main_splitter.setStretchFactor(0, 0)
-        main_splitter.setStretchFactor(1, 3)
-        main_splitter.setStretchFactor(2, 1)
-        main_splitter.setSizes([280, 760, 360])
-        main_layout.addWidget(main_splitter)
+        # The control panel keeps creating and wiring the operator controls;
+        # the screen places them. What stays inside it (the product, area and
+        # preset combos) is the hidden model behind the top bar's selector.
+        self.control_panel.setParent(self.inspection_workspace)
+        self.control_panel.hide()
+        self.info_panel.install_actions(
+            self.control_panel.start_btn,
+            self.control_panel.auto_mode_chk,
+        )
+        self.station_top_bar.install_navigation(
+            self.control_panel.inspection_history_btn,
+            self.control_panel.engineering_toggle_btn,
+        )
+        self.station_top_bar.scope_selected.connect(
+            self._on_station_scope_selected
+        )
 
         # Aliases for compatibility with existing methods
         self.product_combo = self.control_panel.product_combo
@@ -552,12 +502,14 @@ class DetectionSystemGUI(
         self.camera_status_indicator.reconnect_requested.connect(
             self.handle_reconnect_camera
         )
-        self.statusBar().addPermanentWidget(self.camera_status_indicator)
+        self.station_top_bar.install_camera_indicator(self.camera_status_indicator)
+
+        self.statusBar().addPermanentWidget(self.info_panel.debug_log_toggle)
 
         self.system_version_label = QLabel()
         self.system_version_label.setStyleSheet(
-            "padding: 2px 8px; color: #495057; font-size: 11px; "
-            "border-left: 1px solid #dee2e6;"
+            f"padding: 2px 8px; color: {theme.TEXT_MUTED}; "
+            f"border-left: 1px solid {theme.BORDER};"
         )
         self.statusBar().addPermanentWidget(self.system_version_label)
 
@@ -566,7 +518,8 @@ class DetectionSystemGUI(
             f"{tr(self.current_language, 'model_version')}: --"
         )
         self.model_version_label.setStyleSheet(
-            "padding: 2px 8px; color: #6c757d; font-size: 11px; border-left: 1px solid #dee2e6;"
+            f"padding: 2px 8px; color: {theme.TEXT_MUTED}; "
+            f"border-left: 1px solid {theme.BORDER};"
         )
         self.statusBar().addPermanentWidget(self.model_version_label)
 
@@ -668,22 +621,11 @@ class DetectionSystemGUI(
             )
             return
         try:
-            from core.services.inspection_release_models import (
-                InspectionScope,
-                template_for_inference_type,
-            )
-            from core.services.inspection_release_store import InspectionReleaseStore
-
-            template = template_for_inference_type(inference_type)
-            scope = InspectionScope(product, area, template.template_id)
-            store = InspectionReleaseStore(
-                self._station_paths.inspection_releases
-            )
-            pointer = store.active_pointer(scope)
-            if not pointer:
+            active = self._load_active_release(product, area, inference_type)
+            if active is None:
                 summary = "目前正式組合：尚未建立"
             else:
-                release = store.load(scope, str(pointer["release_id"]))
+                release, pointer = active
                 components = format_component_summary(release)
                 summary = (
                     f"目前正式組合：{release.display_version}｜"
@@ -694,6 +636,77 @@ class DetectionSystemGUI(
             self.control_panel.set_current_inspection_combination(
                 f"目前正式組合：無法讀取（{exc}）"
             )
+        self._sync_station_header(force_release=True)
+
+    def _load_active_release(
+        self,
+        product: str,
+        area: str,
+        inference_type: str,
+    ) -> tuple[object, dict] | None:
+        """Return the scope's active ``(release, pointer)``, or ``None``.
+
+        Raises ``OSError`` / ``RuntimeError`` / ``ValueError`` when the release
+        store exists but cannot be read; callers decide how to show that.
+        """
+        from core.services.inspection_release_models import (
+            InspectionScope,
+            template_for_inference_type,
+        )
+        from core.services.inspection_release_store import InspectionReleaseStore
+
+        template = template_for_inference_type(inference_type)
+        scope = InspectionScope(product, area, template.template_id)
+        store = InspectionReleaseStore(self._station_paths.inspection_releases)
+        pointer = store.active_pointer(scope)
+        if not pointer:
+            return None
+        return store.load(scope, str(pointer["release_id"])), pointer
+
+    def _sync_station_header(self, *, force_release: bool = False) -> None:
+        """Make the top bar mirror the hidden selection combos.
+
+        The combos remain the single source of truth for the scope; this only
+        reads them. The release lookup touches disk, so it runs when the scope
+        changes (or on demand), not on every start/stop.
+        """
+        bar = getattr(self, "station_top_bar", None)
+        if bar is None:
+            return
+        product = self.product_combo.currentText().strip()
+        area = self.area_combo.currentText().strip()
+        inference_type = self.inference_combo.currentText().strip()
+        if product and area:
+            bar.set_current_scope(product, area)
+        bar.set_scope_enabled(self.product_combo.isEnabled())
+        bar.set_auto_trigger(self.auto_mode_chk.isChecked())
+
+        scope_key = (product, area, inference_type)
+        if not force_release and scope_key == self._station_header_scope:
+            return
+        self._station_header_scope = scope_key
+        if not all(scope_key):
+            bar.set_release(None, None)
+            return
+        try:
+            active = self._load_active_release(product, area, inference_type)
+        except (OSError, RuntimeError, ValueError) as exc:
+            self._logger.warning("Active release for %s/%s is unreadable: %s", product, area, exc)
+            bar.set_release_unreadable(str(exc))
+            return
+        if active is None:
+            bar.set_release(None, None)
+            return
+        release, pointer = active
+        bar.set_release(
+            str(getattr(release, "display_version", "")),
+            str(pointer.get("mode") or ""),
+        )
+
+    def _on_station_scope_selected(self, product: str, area: str) -> None:
+        """The top bar's product selector, routed through the atomic switch."""
+        if self._select_scope(product, area, "", reason="scope_change"):
+            self.log_message(f"切換產品：{product} / {area}")
 
     def _on_inspection_release_activated(self, _release: object) -> None:
         """Reload runtime state after an atomic release pointer change."""
@@ -1002,6 +1015,9 @@ class DetectionSystemGUI(
         self.current_language = normalize_language(language)
         self.setWindowTitle(tr(self.current_language, "window_title"))
         self.control_panel.set_language(self.current_language)
+        # After the control panel: the top bar re-labels the navigation
+        # buttons the panel just named for its old layout.
+        self.station_top_bar.set_language(self.current_language)
         self.engineering_settings_page.set_language(self.current_language)
         self.inspection_history_page.set_language(self.current_language)
         if self._training_workspace_page is not None:
@@ -1126,8 +1142,24 @@ class DetectionSystemGUI(
 
     def _apply_preset(self, product: str, area: str, inf_type: str) -> None:
         """Apply a quick-switch preset to the three selection combos atomically."""
+        if self._select_scope(product, area, inf_type, reason="preset"):
+            self.log_message(f"套用預設：{product} / {area} / {inf_type}")
+
+    def _select_scope(
+        self,
+        product: str,
+        area: str,
+        inf_type: str,
+        *,
+        reason: str,
+    ) -> bool:
+        """Set product, area and model type in one step, without the cascade.
+
+        An empty ``inf_type`` keeps the first model type the scope offers.
+        Returns ``False`` when the product is not deployed on this station.
+        """
         if product not in self.available_products:
-            return
+            return False
         self.product_combo.blockSignals(True)
         self.area_combo.blockSignals(True)
         self.inference_combo.blockSignals(True)
@@ -1143,9 +1175,9 @@ class DetectionSystemGUI(
         self.inference_combo.blockSignals(False)
 
         self.update_start_enabled()
-        # Presets block all three combo signals, so the cascade never fires.
-        self._maybe_autocalibrate("preset")
-        self.log_message(f"套用預設：{product} / {area} / {inf_type}")
+        # All three combo signals are blocked, so the cascade never fires.
+        self._maybe_autocalibrate(reason)
+        return True
 
 
     def on_product_changed(self, product):
@@ -1221,6 +1253,9 @@ class DetectionSystemGUI(
             and not self.is_detection_running()
             and not self._autocalibration_in_progress()
         )
+        # The common end of every scope change (cascade, preset, top bar), so
+        # the header is re-synced here rather than at each entry point.
+        self._sync_station_header()
 
 
     def _run_single_shot(self, frame, product, area, inference_type, run_generation):
@@ -1937,6 +1972,14 @@ class DetectionSystemGUI(
     def _on_models_loaded(self):
         try:
             self._update_model_combos()
+            self.station_top_bar.set_scopes(
+                [
+                    (product, area)
+                    for product in self.available_products
+                    for area in self.available_areas.get(product, [])
+                ]
+            )
+            self._sync_station_header(force_release=True)
             self.log_message(self._t("models_loaded", count=len(self.available_products)))
             self._rebuild_presets()
             self._update_output_path_label()
@@ -2532,6 +2575,12 @@ class DetectionSystemGUI(
                 self._stop_auto_mode()
             else:
                 self.update_start_enabled()
+        self._sync_station_header()
+
+    def _disarm_auto_mode_silently(self) -> None:
+        """Uncheck Auto Mode on a failure path and unlock the product choice."""
+        self.control_panel.disarm_auto_mode_silently()
+        self._sync_station_header()
 
     def _start_auto_mode(self) -> None:
         """Validate prerequisites and start AutoInspectionController."""
@@ -2545,9 +2594,7 @@ class DetectionSystemGUI(
                 self._t("missing_params_title"),
                 self._t("missing_params"),
             )
-            self.auto_mode_chk.blockSignals(True)
-            self.auto_mode_chk.setChecked(False)
-            self.auto_mode_chk.blockSignals(False)
+            self._disarm_auto_mode_silently()
             return
 
         if not self.controller.has_system():
@@ -2557,17 +2604,13 @@ class DetectionSystemGUI(
                 self._t("system_not_ready_title"),
                 self._t("system_not_ready"),
             )
-            self.auto_mode_chk.blockSignals(True)
-            self.auto_mode_chk.setChecked(False)
-            self.auto_mode_chk.blockSignals(False)
+            self._disarm_auto_mode_silently()
             return
 
         if not self.controller.is_camera_connected():
             from PyQt5.QtWidgets import QMessageBox
             QMessageBox.warning(self, "Auto Mode", self._t("auto_mode_camera_missing"))
-            self.auto_mode_chk.blockSignals(True)
-            self.auto_mode_chk.setChecked(False)
-            self.auto_mode_chk.blockSignals(False)
+            self._disarm_auto_mode_silently()
             return
 
         self._apply_model_light_brightness(product, area, inference_type)
@@ -2611,9 +2654,7 @@ class DetectionSystemGUI(
         if not ok:
             from PyQt5.QtWidgets import QMessageBox
             QMessageBox.warning(self, "Auto Mode", self._t("auto_mode_start_failed"))
-            self.auto_mode_chk.blockSignals(True)
-            self.auto_mode_chk.setChecked(False)
-            self.auto_mode_chk.blockSignals(False)
+            self._disarm_auto_mode_silently()
             return
 
         # While Auto runs: Start is locked, Stop ends the loop.
@@ -2745,9 +2786,7 @@ class DetectionSystemGUI(
         self._set_camera_status("lost")
         self.log_message(f"自動模式錯誤: {msg}")
         # Turn off auto mode checkbox to avoid a locked-down UI
-        self.auto_mode_chk.blockSignals(True)
-        self.auto_mode_chk.setChecked(False)
-        self.auto_mode_chk.blockSignals(False)
+        self._disarm_auto_mode_silently()
         self._stop_auto_mode()
 
     def closeEvent(self, event):

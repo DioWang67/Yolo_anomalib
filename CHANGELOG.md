@@ -19,6 +19,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot be read, the view says it cannot confirm and never claims "live".
 
 ### Changed
+- The inspection screen is laid out for the operator. A top bar carries one
+  product selector (`Cable1 · A`), the release the line actually runs with a
+  badge when it is not fully approved (`風險接受`, `有限試跑`), the camera /
+  light / auto-trigger state, the clock, and the records and engineering
+  entries. The right column reads top to bottom: a verdict lamp in the line's
+  vocabulary (`OK` / `NG` / `系統異常`; records keep PASS / FAIL / ERROR), one
+  row per check with a ✓ / ✕ glyph and where it failed (for example
+  「位置 1、3 不符（應為 Red、Orange）」), the next action, the start button,
+  the auto-trigger switch and the shift counters. Language and model type
+  moved to Engineering → 設備與系統 → 一般設定. The screen fits a 1366x768
+  panel: the column tightens on short screens and long verdict lists scroll.
+- Colours and fonts come from the company CIS through one module
+  (`app/gui/theme.py`): SINBON Blue for the primary action; CIS green, red and
+  orange for OK, NG and warnings, each with a text colour that passes WCAG
+  contrast (white on the CIS green is 2.3:1, so OK uses dark text); Calibri
+  with Microsoft JhengHei. The theme is installed on the application, so
+  dialogs opened without a parent no longer fall back to 新細明體.
+
 - The ML stack moved together with the training project (2026-10): Python
   3.11, torch 2.13.0 / torchvision 0.28.0, lightning 2.6.6, anomalib 1.2.0 ->
   2.7.0, ultralytics 8.3.253, opencv-python and opencv-python-headless
@@ -115,6 +133,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The panel prints `Exp:` directly above `LR:` when the order fails, so what
   the board should hold and what it does hold read as two adjacent lines. `LR:`
   is no longer conditional on a colour check having run.
+
+### Fixed
+- A refused Auto Mode start (no camera, no system, controller refused) or a
+  camera loss during Auto Mode unchecked the box with signals blocked, which
+  skipped the unlock of the product, area and model selectors. The operator
+  could not change product until toggling Auto Mode on and off again.
+- The window's minimum height followed the tallest page (inspection records,
+  about 730 px) even on the inspection screen, so on a 1366x768 panel the
+  status bar sat below the bottom of the screen.
 
 ### Added
 - `annotate_info_panel` (global config, default `true`) and a matching

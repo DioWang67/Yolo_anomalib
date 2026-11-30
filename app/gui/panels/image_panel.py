@@ -1,6 +1,7 @@
 import numpy as np
 from PyQt5.QtWidgets import QGroupBox, QTabWidget, QVBoxLayout, QWidget
 
+from app.gui import theme
 from app.gui.i18n import normalize_language, tr
 from app.gui.widgets import AutoPhaseBanner, ImageViewer
 
@@ -25,26 +26,22 @@ class ImagePanel(QGroupBox):
         layout.addWidget(self.auto_phase_banner)
 
         self.image_tabs = QTabWidget()
+        # Segmented-control tabs on a light stage; the selected tab takes the
+        # primary blue so "which image am I looking at" is never ambiguous.
         self.image_tabs.setStyleSheet(
-            """
-            QTabWidget::pane {
-                border: 1px solid #1f2933;
-                background: #111827;
-                border-radius: 6px;
-            }
-            QTabBar::tab {
-                background: #e5e7eb;
-                color: #374151;
-                padding: 7px 14px;
-                border-top-left-radius: 5px;
-                border-top-right-radius: 5px;
-                margin-right: 2px;
-            }
-            QTabBar::tab:selected {
-                background: #111827;
-                color: #ffffff;
-            }
-            """
+            "QTabWidget::pane {"
+            f"border: 1px solid {theme.BORDER};"
+            f"background: {theme.IMAGE_STAGE};"
+            "border-radius: 6px; top: -1px; }"
+            "QTabBar::tab {"
+            f"background: {theme.SURFACE}; color: {theme.TEXT};"
+            f"border: 1px solid {theme.BORDER_STRONG};"
+            "padding: 6px 16px; margin-right: 0px; }"
+            "QTabBar::tab:first { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }"
+            "QTabBar::tab:last { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }"
+            "QTabBar::tab:selected {"
+            f"background: {theme.PRIMARY}; color: #FFFFFF; border-color: {theme.PRIMARY}; }}"
+            f"QTabBar::tab:hover:!selected {{ background: {theme.PRIMARY_SOFT}; }}"
         )
 
         self.original_image = ImageViewer("Original image")

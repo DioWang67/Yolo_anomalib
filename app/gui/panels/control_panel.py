@@ -31,6 +31,7 @@ from PyQt5.QtWidgets import (
 )
 
 from app.gui.i18n import LANGUAGE_LABELS, normalize_language, tr
+from app.gui.widgets import ToggleSwitch
 
 DEFAULT_PRESETS: dict[str, tuple[str, str, str]] = {
     "Select preset": ("", "", ""),
@@ -995,16 +996,22 @@ class ControlPanel(QGroupBox):
         self.set_language(self._language)
 
     def _build_operator_section(self, layout: QVBoxLayout) -> None:
-        """Widgets always visible to the operator."""
+        """Create the operator controls; the main window lays them out.
 
-        # Language
+        Since the station-screen redesign this panel is no longer shown on the
+        inspection screen. The start button and auto switch move into the
+        verdict column, the two navigation buttons into the top bar, and the
+        product/area/preset combos stay here hidden as the model behind the
+        top bar's single product selector. Language and model type, which an
+        operator rarely changes, live in the engineering page's general group.
+        """
+
+        # Language (placed in the engineering page by _build_engineer_panel)
         self.language_label = QLabel()
         self.language_combo = QComboBox()
         for code, label in LANGUAGE_LABELS.items():
             self.language_combo.addItem(label, code)
         self.language_combo.currentIndexChanged.connect(self._on_language_selected)
-        layout.addWidget(self.language_label)
-        layout.addWidget(self.language_combo)
 
         # Product / Area / Model selection
         self.model_group = QGroupBox("Product")
@@ -1037,17 +1044,16 @@ class ControlPanel(QGroupBox):
         model_layout.addWidget(self.area_label)
         model_layout.addWidget(self.area_combo)
 
+        # Model type (placed in the engineering page by _build_engineer_panel)
         self.inference_combo = QComboBox()
         self.inference_combo.currentTextChanged.connect(self.inference_type_changed.emit)
         self.model_label = QLabel()
-        model_layout.addWidget(self.model_label)
-        model_layout.addWidget(self.inference_combo)
 
         self.model_group.setLayout(model_layout)
         layout.addWidget(self.model_group)
 
         # Auto Mode
-        self.auto_mode_chk = QCheckBox("Auto Mode")
+        self.auto_mode_chk = ToggleSwitch("Auto Mode")
         self.auto_mode_chk.setToolTip(
             "Automatically detect and inspect when product is stable in ROI.\n"
             "Requires camera. Button-triggered inspection is disabled while active."
@@ -1363,7 +1369,19 @@ class ControlPanel(QGroupBox):
 
         sec_group.setLayout(sec_layout)
         equipment_layout.addWidget(sec_group, 1, 1)
-        equipment_layout.setRowStretch(2, 1)
+
+        # General: settings an operator rarely touches, moved off the
+        # inspection screen so it carries only one product selector.
+        self.general_group = QGroupBox("General")
+        general_layout = QVBoxLayout()
+        general_layout.setSpacing(6)
+        general_layout.addWidget(self.language_label)
+        general_layout.addWidget(self.language_combo)
+        general_layout.addWidget(self.model_label)
+        general_layout.addWidget(self.inference_combo)
+        self.general_group.setLayout(general_layout)
+        equipment_layout.addWidget(self.general_group, 2, 0)
+        equipment_layout.setRowStretch(3, 1)
 
     # ------------------------------------------------------------------
     # Engineer page navigation (PIN gate)
@@ -1371,14 +1389,30 @@ class ControlPanel(QGroupBox):
 
     def _on_auto_mode_changed(self, enabled: bool) -> None:
         """Lock model-selection combos while Auto Mode is active."""
+        self._set_selection_locked(enabled)
+        self.auto_mode_toggled.emit(enabled)
+
+    def disarm_auto_mode_silently(self) -> None:
+        """Uncheck Auto Mode without re-entering the main window's handler.
+
+        Failure paths (auto start refused, camera lost) used to block signals
+        and uncheck the box directly, which skipped the unlock above: the
+        operator was left unable to change product until they toggled Auto
+        Mode on and off again.
+        """
+        self.auto_mode_chk.blockSignals(True)
+        self.auto_mode_chk.setChecked(False)
+        self.auto_mode_chk.blockSignals(False)
+        self._set_selection_locked(False)
+
+    def _set_selection_locked(self, locked: bool) -> None:
         for widget in (
             self.preset_combo,
             self.product_combo,
             self.area_combo,
             self.inference_combo,
         ):
-            widget.setEnabled(not enabled)
-        self.auto_mode_toggled.emit(enabled)
+            widget.setEnabled(not locked)
 
     def _lock_engineer(self) -> None:
         """Leave the engineering page; the next entry requires PIN again."""
@@ -1705,7 +1739,9 @@ class ControlPanel(QGroupBox):
 
         # Operator section
         self.preset_label.setText(tr(self._language, "preset"))
-        self.auto_mode_chk.setText(tr(self._language, "auto_mode"))
+        self.auto_mode_chk.setText(tr(self._language, "auto_trigger"))
+        self.auto_mode_chk.updateGeometry()
+        self.general_group.setTitle(tr(self._language, "general_group"))
         self.button_group.setTitle(tr(self._language, "operation"))
         self.start_btn.setText(tr(self._language, "start"))
         self.stop_btn.setText(tr(self._language, "stop"))

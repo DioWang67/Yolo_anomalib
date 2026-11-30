@@ -116,7 +116,7 @@ def test_gui_smoke(monkeypatch, tmp_path):
     )
     window.on_detection_complete(res)
 
-    assert window.info_panel.big_status_label.text() == "PASS"
+    assert window.info_panel.big_status_label.text() == "OK"
     assert window.start_btn.objectName() == "primaryAction"
     assert window.stop_btn.objectName() == "dangerAction"
     assert window.info_panel.log_group.isVisible() is False

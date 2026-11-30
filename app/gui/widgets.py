@@ -5,26 +5,44 @@ from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
-from PyQt5.QtCore import Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QFont, QImage, QPixmap
+from PyQt5.QtCore import QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QImage,
+    QPainter,
+    QPen,
+    QPixmap,
+)
 from PyQt5.QtWidgets import (
+    QCheckBox,
     QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QStackedWidget,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.i18n import normalize_language, tr
+from app.gui.verdict_presentation import (
+    VerdictRow,
+    alignment_issue_label,
+    color_check_failure_text,
+    color_item_label,
+    verdict_headline,
+)
 from core.services.results.customer_message import (
-    COLOR_FAILURE_LOW_CONFIDENCE,
-    COLOR_FAILURE_MISMATCH,
     build_customer_message,
-    classify_color_check_failure,
     reportable_color_failures,
 )
 from core.services.results.position_summary import (
@@ -41,15 +59,24 @@ class CameraStatusIndicator(QWidget):
 
     reconnect_requested = pyqtSignal()
 
+    # state -> (background, text, border), all from the CIS tones.
     _STYLES = {
-        "connecting": ("#fef3c7", "#92400e", "#fde68a"),
-        "reconnecting": ("#fef3c7", "#92400e", "#fde68a"),
-        "connected": ("#e0f2fe", "#075985", "#bae6fd"),
-        "ready": ("#dcfce7", "#166534", "#bbf7d0"),
-        "unavailable": ("#fee2e2", "#991b1b", "#fecaca"),
-        "lost": ("#fee2e2", "#991b1b", "#fecaca"),
-        "disconnected": ("#f1f5f9", "#475569", "#cbd5e1"),
-        "image_mode": ("#f1f5f9", "#475569", "#cbd5e1"),
+        "connecting": (theme.WARN.soft, theme.WARN.on_soft, theme.WARN.border),
+        "reconnecting": (theme.WARN.soft, theme.WARN.on_soft, theme.WARN.border),
+        "connected": (theme.INFO.soft, theme.INFO.on_soft, theme.INFO.border),
+        "ready": (theme.OK.soft, theme.OK.on_soft, theme.OK.border),
+        "unavailable": (theme.NG.soft, theme.NG.on_soft, theme.NG.border),
+        "lost": (theme.NG.soft, theme.NG.on_soft, theme.NG.border),
+        "disconnected": (
+            theme.NEUTRAL.soft,
+            theme.NEUTRAL.on_soft,
+            theme.NEUTRAL.border,
+        ),
+        "image_mode": (
+            theme.NEUTRAL.soft,
+            theme.NEUTRAL.on_soft,
+            theme.NEUTRAL.border,
+        ),
     }
     _RECONNECT_STATES = frozenset({"unavailable", "lost", "disconnected"})
 
@@ -71,11 +98,14 @@ class CameraStatusIndicator(QWidget):
         self.reconnect_button.setObjectName("cameraStatusReconnect")
         self.reconnect_button.setStyleSheet(
             "QPushButton#cameraStatusReconnect {"
-            "padding:2px 7px;border-radius:7px;font-size:9pt;"
-            "background:white;border:1px solid #f0a8a8;color:#991b1b;}"
-            "QPushButton#cameraStatusReconnect:hover {background:#fff1f1;}"
+            "padding:2px 8px;border-radius:7px;font-size:9pt;"
+            f"background:{theme.SURFACE};border:1px solid {theme.NG.border};"
+            f"color:{theme.NG.on_soft};}}"
+            "QPushButton#cameraStatusReconnect:hover {"
+            f"background:{theme.NG.soft};}}"
             "QPushButton#cameraStatusReconnect:disabled {"
-            "background:#f1f5f9;color:#94a3b8;border-color:#cbd5e1;}"
+            f"background:{theme.DISABLED_FILL};color:{theme.DISABLED_TEXT};"
+            f"border-color:{theme.DISABLED_FILL};}}"
         )
         self.reconnect_button.clicked.connect(self.reconnect_requested.emit)
         layout.addWidget(self.reconnect_button)
@@ -107,8 +137,8 @@ class CameraStatusIndicator(QWidget):
         self.state_label.setText(f"● {text}")
         self.state_label.setStyleSheet(
             f"background:{background};color:{foreground};"
-            f"border:1px solid {border};border-radius:9px;"
-            "padding:3px 8px;font-weight:600;font-size:9pt;"
+            f"border:1px solid {border};border-radius:11px;"
+            "padding:3px 10px;font-weight:600;"
         )
         self.state_label.setToolTip(
             tr(self._language, f"camera_state_{self._state}_hint")
@@ -126,80 +156,93 @@ class CameraStatusIndicator(QWidget):
 
 
 class BigStatusLabel(QLabel):
-    """Large, colorful status indicator for PASS/FAIL results."""
+    """The verdict lamp: the largest thing on the operator's screen.
+
+    Reads OK / NG in the line's own vocabulary; which pipeline stage produced
+    an NG belongs in the detail rows, not in the instruction. The word is
+    fitted to the lamp's width so a four-character Chinese state never clips
+    on a 1366-px panel.
+    """
+
+    _MAX_PIXEL_SIZE = 96
+    # Idle and transitional states stay calmer than a verdict, so OK / NG is
+    # always the loudest thing the lamp has shown.
+    _IDLE_MAX_PIXEL_SIZE = 56
+    _MIN_PIXEL_SIZE = 28
+    _HEIGHT = 128
+    _COMPACT_HEIGHT = 80
+
+    status_changed = pyqtSignal(str)
 
     def __init__(self) -> None:
-        super().__init__("READY")
+        super().__init__("")
+        self._language = "en"
+        self._status = ""
+        self._tone = "neutral"
         self.setAlignment(Qt.AlignCenter)
-        self.setFont(QFont("Arial Black", 22, QFont.Bold))
-        self.setStyleSheet(
-            """
-            QLabel {
-                background-color: #e5e7eb;
-                color: #374151;
-                border: 1px solid #cbd5e1;
-                border-radius: 8px;
-                padding: 14px;
-                min-height: 54px;
-            }
-            """
-        )
+        # Ignored width: the fitted font must never feed back into the layout.
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.setFixedHeight(self._HEIGHT)
+        self._render()
+
+    @property
+    def status(self) -> str:
+        """The last pipeline status passed to :meth:`set_status`."""
+        return self._status
+
+    @property
+    def tone(self) -> str:
+        """The theme tone currently shown (``ok``, ``ng``, ``warn`` ...)."""
+        return self._tone
+
+    def set_language(self, language: str) -> None:
+        self._language = normalize_language(language)
+        self._render()
 
     def set_status(self, status: str) -> None:
-        """Update the label appearance based on status."""
-        status = status.upper()
-        if status == "PASS":
-            self.setText("PASS")
-            self.setStyleSheet(
-                """
-                QLabel {
-                    background-color: #16794c;
-                    color: white;
-                    border: 1px solid #12643f;
-                    border-radius: 8px;
-                    padding: 14px;
-                }
-                """
-            )
-        elif status in {"FAIL", "DETECTION_FAIL"}:
-            self.setText("DETECTION FAIL" if status == "DETECTION_FAIL" else "FAIL")
-            self.setStyleSheet(
-                """
-                QLabel {
-                    background-color: #b42318;
-                    color: white;
-                    border: 1px solid #971d14;
-                    border-radius: 8px;
-                    padding: 14px;
-                }
-                """
-            )
-        elif status in {"ERROR", "INFERENCE_ERROR"}:
-            self.setText("INFERENCE ERROR" if status == "INFERENCE_ERROR" else "ERROR")
-            self.setStyleSheet(
-                """
-                QLabel {
-                    background-color: #f59e0b;
-                    color: #111827;
-                    border: 1px solid #b45309;
-                    border-radius: 8px;
-                    padding: 14px;
-                }
-                """
-            )
-        else:
-            self.setText(status if status else "READY")
-            self.setStyleSheet(
-                """
-                QLabel {
-                    background-color: #e5e7eb;
-                    color: #374151;
-                    border: 1px solid #cbd5e1;
-                    border-radius: 8px;
-                    padding: 14px;
-                }
-                """
-            )
+        """Show the lamp for a pipeline status (PASS, FAIL, READY, ...)."""
+        self._status = str(status or "")
+        self._render()
+        self.status_changed.emit(self._status)
+
+    def set_compact(self, compact: bool) -> None:
+        """A shorter lamp for short screens; the word still fills it."""
+        height = self._COMPACT_HEIGHT if compact else self._HEIGHT
+        if self.height() != height or self.minimumHeight() != height:
+            self.setFixedHeight(height)
+            self._fit_font()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        self._fit_font()
+
+    def _render(self) -> None:
+        headline = verdict_headline(self._status, self._language)
+        self._tone = headline.tone
+        palette = theme.tone(headline.tone)
+        self.setText(headline.title)
+        self.setAccessibleName(headline.title)
+        self.setStyleSheet(
+            "QLabel {"
+            f"background-color:{palette.fill};color:{palette.on_fill};"
+            f"border:1px solid {palette.border};border-radius:10px;"
+            "padding:4px 12px;}"
+        )
+        self._fit_font()
+
+    def _fit_font(self) -> None:
+        available = max(self.width() - 40, 80)
+        font = theme.ui_font(10, bold=True)
+        is_verdict = self._tone in {"ok", "ng", "warn"}
+        size = self._MAX_PIXEL_SIZE if is_verdict else self._IDLE_MAX_PIXEL_SIZE
+        size = min(size, int(self.minimumHeight() * 0.72))
+        while size > self._MIN_PIXEL_SIZE:
+            font.setPixelSize(size)
+            if QFontMetrics(font).horizontalAdvance(self.text()) <= available:
+                break
+            size -= 4
+        font.setPixelSize(size)
+        self.setFont(font)
 
 
 class StorageStatusLabel(QLabel):
@@ -214,15 +257,30 @@ class StorageStatusLabel(QLabel):
 
     #: state -> (i18n key for the value, background, text, border)
     _STATES: dict[str, tuple[str, str, str, str]] = {
-        "pending": ("storage_state_pending", "#e5e7eb", "#374151", "#cbd5e1"),
-        "saved": ("storage_state_saved", "#e7f4ee", "#12643f", "#b7e0cb"),
-        "failed": ("storage_state_failed", "#fde8e6", "#8a1c12", "#f3b8b1"),
+        "pending": (
+            "storage_state_pending",
+            theme.NEUTRAL.soft,
+            theme.NEUTRAL.on_soft,
+            theme.NEUTRAL.border,
+        ),
+        "saved": (
+            "storage_state_saved",
+            theme.OK.soft,
+            theme.OK.on_soft,
+            theme.OK.border,
+        ),
+        "failed": (
+            "storage_state_failed",
+            theme.NG.soft,
+            theme.NG.on_soft,
+            theme.NG.border,
+        ),
     }
 
     def __init__(self) -> None:
         super().__init__("")
         self.setWordWrap(True)
-        self.setFont(QFont("Microsoft JhengHei", 9))
+        self.setFont(theme.ui_font(9))
         self._language = "en"
         self._state = "hidden"
         self.hide()
@@ -269,7 +327,7 @@ class StorageStatusLabel(QLabel):
         self.setAccessibleName(text)
         self.setStyleSheet(
             f"QLabel {{ background-color: {background}; color: {color}; "
-            f"border: 1px solid {border}; border-radius: 6px; padding: 6px 8px; }}"
+            f"border: 1px solid {border}; border-radius: 6px; padding: 3px 8px; }}"
         )
         self.show()
 
@@ -288,28 +346,53 @@ class AutoPhaseBanner(QLabel):
     # Phase -> (i18n key, base colour, text colour, pulse colour or None).
     # TriggerState values are mapped to these operator-facing phases.
     _PHASES: dict[str, tuple[str, str, str, str | None]] = {
-        "WAIT_EMPTY": ("auto_phase_wait_empty", "#e5e7eb", "#374151", None),
-        "PRODUCT_APPEAR": ("auto_phase_positioning", "#1d4ed8", "#ffffff", "#2563eb"),
-        "WAIT_STABLE": ("auto_phase_positioning", "#1d4ed8", "#ffffff", "#2563eb"),
-        "CAPTURE_LOCK": ("auto_phase_inspecting", "#b45309", "#ffffff", "#d97706"),
-        "INSPECTING": ("auto_phase_inspecting", "#b45309", "#ffffff", "#d97706"),
+        "WAIT_EMPTY": (
+            "auto_phase_wait_empty",
+            theme.NEUTRAL.fill,
+            theme.NEUTRAL.on_fill,
+            None,
+        ),
+        "PRODUCT_APPEAR": (
+            "auto_phase_positioning",
+            theme.PRIMARY,
+            "#FFFFFF",
+            theme.PRIMARY_HOVER,
+        ),
+        "WAIT_STABLE": (
+            "auto_phase_positioning",
+            theme.PRIMARY,
+            "#FFFFFF",
+            theme.PRIMARY_HOVER,
+        ),
+        "CAPTURE_LOCK": (
+            "auto_phase_inspecting",
+            theme.WARN.fill,
+            theme.WARN.on_fill,
+            "#F4A97A",
+        ),
+        "INSPECTING": (
+            "auto_phase_inspecting",
+            theme.WARN.fill,
+            theme.WARN.on_fill,
+            "#F4A97A",
+        ),
     }
     # States whose display is owned by set_result() — the banner must not
     # overwrite the PASS/FAIL shown after inspection completes.
     _RESULT_OWNED = frozenset({"SHOW_RESULT", "WAIT_REMOVE"})
 
     _RESULT_COLORS: dict[str, tuple[str, str]] = {
-        "PASS": ("#16794c", "#ffffff"),
-        "FAIL": ("#b42318", "#ffffff"),
-        "DETECTION_FAIL": ("#b42318", "#ffffff"),
-        "ERROR": ("#f59e0b", "#111827"),
-        "INFERENCE_ERROR": ("#f59e0b", "#111827"),
+        "PASS": (theme.OK.fill, theme.OK.on_fill),
+        "FAIL": (theme.NG.fill, theme.NG.on_fill),
+        "DETECTION_FAIL": (theme.NG.fill, theme.NG.on_fill),
+        "ERROR": (theme.WARN.fill, theme.WARN.on_fill),
+        "INFERENCE_ERROR": (theme.WARN.fill, theme.WARN.on_fill),
     }
 
     def __init__(self) -> None:
         super().__init__("")
         self.setAlignment(Qt.AlignCenter)
-        self.setFont(QFont("Arial Black", 18, QFont.Bold))
+        self.setFont(theme.ui_font(16, bold=True))
         self.setMinimumHeight(46)
         self.hide()
         self._pulse_on = False
@@ -339,7 +422,9 @@ class AutoPhaseBanner(QLabel):
     def set_result(self, status: str, language: str) -> None:
         """Show the inspection verdict (PASS/FAIL/ERROR) after a cycle."""
         status = (status or "").upper()
-        base, text_color = self._RESULT_COLORS.get(status, ("#e5e7eb", "#374151"))
+        base, text_color = self._RESULT_COLORS.get(
+            status, (theme.NEUTRAL.fill, theme.NEUTRAL.on_fill)
+        )
         remove_hint = tr(language, "auto_phase_remove")
         label = status.replace("_", " ") if status else remove_hint
         self._apply(f"{label}  ·  {remove_hint}", base, text_color, None)
@@ -392,9 +477,9 @@ class FailReasonLabel(QLabel):
     """One-line summary of why the last result failed."""
 
     _STYLE_FAIL = (
-        "background-color: #fff3cd; color: #856404;"
-        "border: 1px solid #ffc107; border-radius: 4px; padding: 4px 8px;"
-        "font-size: 10pt;"
+        f"background-color: {theme.WARN.soft}; color: {theme.WARN.on_soft};"
+        f"border: 1px solid {theme.WARN.border}; border-radius: 4px;"
+        "padding: 4px 8px; font-size: 10pt;"
     )
     _STYLE_CLEAR = "color: transparent; border: none; padding: 4px 8px;"
 
@@ -496,15 +581,18 @@ class OperatorGuidanceCard(QFrame):
 
     _STYLES = {
         "success": (
-            "QFrame { background-color: #edf7ed; border: 1px solid #7bc47f; "
+            f"QFrame {{ background-color: {theme.OK.soft}; "
+            f"border: 1px solid {theme.OK.border}; "
             "border-radius: 8px; padding: 8px; }"
         ),
         "warning": (
-            "QFrame { background-color: #fff7e6; border: 1px solid #f0b429; "
+            f"QFrame {{ background-color: {theme.WARN.soft}; "
+            f"border: 1px solid {theme.WARN.border}; "
             "border-radius: 8px; padding: 8px; }"
         ),
         "danger": (
-            "QFrame { background-color: #fff1f0; border: 1px solid #d9534f; "
+            f"QFrame {{ background-color: {theme.NG.soft}; "
+            f"border: 1px solid {theme.NG.border}; "
             "border-radius: 8px; padding: 8px; }"
         ),
     }
@@ -616,8 +704,15 @@ class SessionStatsWidget(QGroupBox):
     CONSECUTIVE_FAIL_ALERT: int = 3
     consecutive_fail_reached = pyqtSignal(int)
 
-    _STYLE_NORMAL = "color: #155724; background: #d4edda; border-radius: 3px; padding: 2px 6px;"
-    _STYLE_ALERT = "color: #721c24; background: #f8d7da; border-radius: 3px; padding: 2px 6px;"
+    # Tile backgrounds for the consecutive-NG counter: calm, then alarmed.
+    _STYLE_NORMAL = (
+        f"color: {theme.TEXT}; background: {theme.CANVAS}; "
+        "border-radius: 6px; padding: 2px 6px;"
+    )
+    _STYLE_ALERT = (
+        f"color: {theme.NG.on_fill}; background: {theme.NG.fill}; "
+        "border-radius: 6px; padding: 2px 6px;"
+    )
 
     def __init__(self) -> None:
         super().__init__("Shift Stats")
@@ -630,47 +725,64 @@ class SessionStatsWidget(QGroupBox):
 
     def _build_ui(self) -> None:
         grid = QGridLayout()
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(4)
+        grid.setContentsMargins(10, 14, 10, 8)
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(2)
 
-        lbl_font = QFont("Microsoft JhengHei", 9)
-        num_font = QFont("Consolas", 11, QFont.Bold)
+        caption_font = theme.ui_font(9)
+        number_font = theme.ui_font(20, bold=True)
+        self._grid = grid
 
         def _header(text: str) -> QLabel:
             lbl = QLabel(text)
-            lbl.setFont(lbl_font)
-            lbl.setStyleSheet("color: #6c757d;")
+            lbl.setFont(caption_font)
+            lbl.setStyleSheet(f"color: {theme.TEXT_MUTED};")
             lbl.setAlignment(Qt.AlignCenter)
             return lbl
 
-        def _value() -> QLabel:
+        def _value(color: str) -> QLabel:
             lbl = QLabel("0")
-            lbl.setFont(num_font)
+            lbl.setFont(number_font)
             lbl.setAlignment(Qt.AlignCenter)
+            lbl.setStyleSheet(f"color: {color};")
             return lbl
 
-        self._pass_header = _header("PASS")
-        self._fail_header = _header("FAIL")
-        self._yield_header = _header("Yield")
+        self._total_lbl = _value(theme.TEXT)
+        # The CIS green fails as text on white (2.3:1); its dark partner reads.
+        self._pass_lbl = _value(theme.OK.on_soft)
+        self._fail_lbl = _value(theme.NG.on_soft)
+        self._consec_lbl = _value(theme.TEXT)
+
+        self._total_header = _header("Inspected")
+        self._pass_header = _header("OK")
+        self._fail_header = _header("NG")
         self._consec_header = _header("Consecutive NG")
 
-        grid.addWidget(self._pass_header, 0, 0)
-        grid.addWidget(self._fail_header, 0, 1)
-        grid.addWidget(self._yield_header, 0, 2)
-        grid.addWidget(self._consec_header, 0, 3)
+        for column, (value, header) in enumerate(
+            (
+                (self._total_lbl, self._total_header),
+                (self._pass_lbl, self._pass_header),
+                (self._fail_lbl, self._fail_header),
+                (self._consec_lbl, self._consec_header),
+            )
+        ):
+            grid.addWidget(value, 0, column)
+            grid.addWidget(header, 1, column)
+            grid.setColumnStretch(column, 1)
 
-        self._pass_lbl = _value()
-        self._fail_lbl = _value()
-        self._yield_lbl = _value()
-        self._consec_lbl = _value()
-
-        self._pass_lbl.setStyleSheet("color: #28a745;")
-        self._fail_lbl.setStyleSheet("color: #dc3545;")
-
-        grid.addWidget(self._pass_lbl, 1, 0)
-        grid.addWidget(self._fail_lbl, 1, 1)
-        grid.addWidget(self._yield_lbl, 1, 2)
-        grid.addWidget(self._consec_lbl, 1, 3)
+        # Yield is a supervisor's number, not an operator's instruction, so it
+        # sits as a caption under the tiles rather than as a fifth tile.
+        yield_row = QHBoxLayout()
+        yield_row.setSpacing(4)
+        self._yield_header = _header("Yield")
+        self._yield_header.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self._yield_lbl = QLabel("0.0%")
+        self._yield_lbl.setFont(caption_font)
+        self._yield_lbl.setStyleSheet(f"color: {theme.TEXT};")
+        yield_row.addStretch(1)
+        yield_row.addWidget(self._yield_header)
+        yield_row.addWidget(self._yield_lbl)
+        grid.addLayout(yield_row, 2, 0, 1, 4)
 
         self.setLayout(grid)
 
@@ -679,12 +791,25 @@ class SessionStatsWidget(QGroupBox):
         """Read-only view of the current consecutive-FAIL counter."""
         return self._consecutive_fails
 
+    def set_compact(self, compact: bool) -> None:
+        """Smaller numbers and margins for short screens."""
+        number_font = theme.ui_font(15 if compact else 20, bold=True)
+        for label in (self._total_lbl, self._pass_lbl, self._fail_lbl, self._consec_lbl):
+            label.setFont(number_font)
+        if compact:
+            self._grid.setContentsMargins(10, 8, 10, 4)
+        else:
+            self._grid.setContentsMargins(10, 14, 10, 8)
+
     def set_language(self, language: str) -> None:
         """Update labels and tooltip language."""
         self._language = normalize_language(language)
         self.setTitle(tr(self._language, "shift_stats"))
+        self._total_header.setText(tr(self._language, "stats_total"))
+        self._pass_header.setText(tr(self._language, "stats_ok"))
+        self._fail_header.setText(tr(self._language, "stats_ng"))
         self._yield_header.setText(tr(self._language, "yield"))
-        self._consec_header.setText(tr(self._language, "consecutive_ng"))
+        self._consec_header.setText(tr(self._language, "stats_consecutive"))
         self._refresh()
 
     def record_result(self, status: str) -> None:
@@ -708,6 +833,7 @@ class SessionStatsWidget(QGroupBox):
         total = self._pass + self._fail
         yield_pct = f"{self._pass / total * 100:.1f}%" if total else "0.0%"
 
+        self._total_lbl.setText(str(total))
         self._pass_lbl.setText(str(self._pass))
         self._fail_lbl.setText(str(self._fail))
         self._yield_lbl.setText(yield_pct)
@@ -724,6 +850,258 @@ class SessionStatsWidget(QGroupBox):
             self._consec_lbl.setToolTip("")
 
 
+class CurrentPageStack(QStackedWidget):
+    """A stacked widget sized by the page on screen, not its tallest page.
+
+    A plain ``QStackedWidget`` takes the largest minimum of every page, so the
+    inspection records page (about 730 px) forced the whole window taller
+    than a 1366x768 panel even while the operator was on the inspection
+    screen, pushing the status bar off the bottom.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        # Without this the internal layout pins the stack's minimum size to
+        # the largest page, overriding minimumSizeHint below.
+        self.layout().setSizeConstraint(QLayout.SetNoConstraint)
+        self.currentChanged.connect(lambda _index: self.updateGeometry())
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        page = self.currentWidget()
+        return page.sizeHint() if page is not None else super().sizeHint()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        page = self.currentWidget()
+        if page is None:
+            return super().minimumSizeHint()
+        return page.minimumSizeHint().expandedTo(page.minimumSize())
+
+
+class VerdictDetailList(QFrame):
+    """One row per check: a glyph, the check's name, and what it found.
+
+    The glyph (✓ / ✕) carries the verdict for operators who cannot tell the
+    row colours apart; the colour only reinforces it.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("verdictDetailList")
+        self.setStyleSheet(
+            "QFrame#verdictDetailList {"
+            f"background:{theme.SURFACE};border:1px solid {theme.BORDER};"
+            "border-radius:8px;}"
+        )
+        self._language = "en"
+        self._rows: tuple[VerdictRow, ...] = ()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 10, 14, 12)
+        layout.setSpacing(6)
+
+        self.title_label = QLabel(self)
+        self.title_label.setFont(theme.ui_font(11, bold=True))
+        self.title_label.setStyleSheet("border:0;")
+        layout.addWidget(self.title_label)
+
+        # Rows scroll inside the card: a board with many findings must not
+        # push the start button off a 1366x768 panel.
+        self._scroll = QScrollArea(self)
+        self._scroll.setMinimumHeight(36)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll.setStyleSheet("QScrollArea { background: transparent; border: 0; }")
+        self._rows_host = QWidget()
+        self._rows_host.setObjectName("verdictRowsHost")
+        self._rows_host.setStyleSheet("QWidget#verdictRowsHost { background: transparent; }")
+        host_layout = QVBoxLayout(self._rows_host)
+        host_layout.setContentsMargins(0, 0, 0, 0)
+        host_layout.setSpacing(0)
+        self._rows_layout = QVBoxLayout()
+        self._rows_layout.setContentsMargins(0, 0, 0, 0)
+        self._rows_layout.setSpacing(0)
+        host_layout.addLayout(self._rows_layout)
+
+        self.placeholder_label = QLabel(self._rows_host)
+        self.placeholder_label.setWordWrap(True)
+        self.placeholder_label.setStyleSheet(
+            f"color:{theme.TEXT_MUTED};border:0;padding:4px 0;"
+        )
+        host_layout.addWidget(self.placeholder_label)
+
+        # Directly under the rows (not pinned to the card's bottom), so the
+        # instruction is read right after what it is about.
+        self.next_action_label = QLabel(self._rows_host)
+        self.next_action_label.setObjectName("verdictNextAction")
+        self.next_action_label.setWordWrap(True)
+        self.next_action_label.setFont(theme.ui_font(11, bold=True))
+        self.next_action_label.setStyleSheet(
+            "QLabel#verdictNextAction {"
+            f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};"
+            "border:0;border-radius:6px;padding:7px 10px;margin-top:6px;}"
+        )
+        self.next_action_label.hide()
+        host_layout.addWidget(self.next_action_label)
+        host_layout.addStretch(1)
+        self._scroll.setWidget(self._rows_host)
+        layout.addWidget(self._scroll, 1)
+        self.set_language(self._language)
+
+    @property
+    def rows(self) -> tuple[VerdictRow, ...]:
+        return self._rows
+
+    def set_language(self, language: str) -> None:
+        self._language = normalize_language(language)
+        self.title_label.setText(tr(self._language, "detail_title"))
+        self.placeholder_label.setText(tr(self._language, "detail_waiting"))
+        self.set_next_action(getattr(self, "_next_action", ""))
+
+    def set_next_action(self, action: str) -> None:
+        """The instruction after the rows; empty hides it (a pass needs none)."""
+        self._next_action = str(action or "").strip()
+        if not self._next_action:
+            self.next_action_label.clear()
+            self.next_action_label.hide()
+            return
+        self.next_action_label.setText(
+            f"{tr(self._language, 'next_action_label')}：{self._next_action}"
+        )
+        self.next_action_label.show()
+
+    def set_rows(self, rows: tuple[VerdictRow, ...]) -> None:
+        """Replace the listed checks; an empty tuple shows the placeholder."""
+        self._rows = tuple(rows)
+        while self._rows_layout.count():
+            item = self._rows_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                # Detach now: deleteLater alone leaves the old row painted
+                # under the new one until the event loop gets back around.
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+        for index, row in enumerate(self._rows):
+            self._rows_layout.addWidget(
+                self._build_row(row, divider=index > 0)
+            )
+        self.placeholder_label.setVisible(not self._rows)
+
+    def clear_rows(self) -> None:
+        self.set_rows(())
+        self.set_next_action("")
+
+    def _build_row(self, row: VerdictRow, *, divider: bool) -> QWidget:
+        frame = QFrame(self._rows_host)
+        frame.setObjectName("verdictRow")
+        frame.setStyleSheet(
+            "QFrame#verdictRow {border:0;"
+            + (f"border-top:1px solid {theme.BORDER};" if divider else "")
+            + "}"
+        )
+        line = QHBoxLayout(frame)
+        line.setContentsMargins(0, 7, 0, 7)
+        line.setSpacing(10)
+
+        glyph = QLabel("✓" if row.ok else "✕", frame)
+        glyph.setFixedWidth(22)
+        glyph.setAlignment(Qt.AlignCenter)
+        glyph.setFont(theme.ui_font(12, bold=True))
+        glyph.setStyleSheet(
+            f"color:{theme.OK.on_soft if row.ok else theme.NG.fill};border:0;"
+        )
+        line.addWidget(glyph, 0, Qt.AlignTop)
+
+        name = QLabel(row.label, frame)
+        name.setMinimumWidth(48)
+        name.setStyleSheet(f"color:{theme.TEXT_MUTED};border:0;")
+        line.addWidget(name, 0, Qt.AlignTop)
+
+        text = QLabel(row.text, frame)
+        text.setWordWrap(True)
+        text.setFont(theme.ui_font(11, bold=not row.ok))
+        text.setStyleSheet(
+            f"color:{theme.TEXT if row.ok else theme.NG.on_soft};border:0;"
+        )
+        line.addWidget(text, 1)
+        frame.setAccessibleName(f"{row.label}: {row.text}")
+        return frame
+
+
+class ToggleSwitch(QCheckBox):
+    """A checkbox drawn as an on/off switch, keeping QCheckBox's API.
+
+    ``isChecked`` / ``setChecked`` / ``toggled`` behave exactly as before, so
+    existing auto-mode wiring and tests need no change. The whole row,
+    including the caption, is the hit target.
+    """
+
+    _TRACK_WIDTH = 44
+    _TRACK_HEIGHT = 24
+    _GAP = 10
+
+    def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        metrics = self.fontMetrics()
+        width = (
+            self._TRACK_WIDTH
+            + self._GAP
+            + metrics.horizontalAdvance(self.text())
+            + 4
+        )
+        height = max(self._TRACK_HEIGHT, metrics.height()) + 6
+        return QSize(width, height)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        return self.sizeHint()
+
+    def hitButton(self, pos) -> bool:  # noqa: N802 - Qt override
+        return self.rect().contains(pos)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802 - Qt override
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        top = (self.height() - self._TRACK_HEIGHT) / 2
+        track = QRectF(1, top, self._TRACK_WIDTH, self._TRACK_HEIGHT)
+        if not self.isEnabled():
+            track_color = theme.DISABLED_FILL
+        elif self.isChecked():
+            track_color = theme.PRIMARY
+        else:
+            track_color = theme.AUX_GREY
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(track_color))
+        radius = self._TRACK_HEIGHT / 2
+        painter.drawRoundedRect(track, radius, radius)
+
+        knob = self._TRACK_HEIGHT - 6
+        knob_x = (
+            track.right() - knob - 3 if self.isChecked() else track.left() + 3
+        )
+        painter.setBrush(QColor("#FFFFFF"))
+        painter.drawEllipse(QRectF(knob_x, top + 3, knob, knob))
+
+        if self.hasFocus():
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(QPen(QColor(theme.AUX_BLUE), 2))
+            painter.drawRoundedRect(track.adjusted(-2, -2, 2, 2), radius + 2, radius + 2)
+
+        painter.setPen(
+            QColor(theme.TEXT if self.isEnabled() else theme.DISABLED_TEXT)
+        )
+        painter.setFont(self.font())
+        text_left = self._TRACK_WIDTH + self._GAP
+        painter.drawText(
+            QRect(text_left, 0, self.width() - text_left, self.height()),
+            Qt.AlignVCenter | Qt.AlignLeft,
+            self.text(),
+        )
+        painter.end()
+
+
 class ImageViewer(QLabel):
     """Simple image container with placeholder text."""
 
@@ -737,16 +1115,16 @@ class ImageViewer(QLabel):
 
     def _setup_ui(self) -> None:
         self.setMinimumSize(300, 300)
+        # A light stage: the dark navy frame used to be the loudest thing on
+        # an idle screen while carrying no information.
         self.setStyleSheet(
-            """
-            QLabel {
-                border: 1px solid #111827;
-                border-radius: 6px;
-                background-color: #0b1120;
-                color: #9ca3af;
-                font-size: 11pt;
-            }
-            """
+            "QLabel {"
+            f"border: 1px solid {theme.BORDER};"
+            "border-radius: 6px;"
+            f"background-color: {theme.IMAGE_STAGE};"
+            f"color: {theme.NEUTRAL.on_soft};"
+            "font-size: 12pt;"
+            "}"
         )
         self.setAlignment(Qt.AlignCenter)
         self.setScaledContents(False)
@@ -1156,54 +1534,8 @@ class ResultDisplayWidget(QWidget):
             lines.append(" | ".join(parts))
 
 
-def _alignment_issue_label(issue: str, language: str = "en") -> str:
-    """Return localized text for alignment quality issue codes."""
-    labels = {
-        "en": {
-            "insufficient_alignment_sources": "Insufficient alignment sources",
-            "insufficient_alignment_inliers": "Insufficient alignment inliers",
-            "alignment_dx_out_of_range": "Horizontal shift out of range",
-            "alignment_dy_out_of_range": "Vertical shift out of range",
-            "alignment_shift_out_of_range": "Board shift out of range",
-        },
-        "zh": {
-            "insufficient_alignment_sources": "可用對位特徵不足",
-            "insufficient_alignment_inliers": "對位特徵一致性不足",
-            "alignment_dx_out_of_range": "水平偏移超出範圍",
-            "alignment_dy_out_of_range": "垂直偏移超出範圍",
-            "alignment_shift_out_of_range": "整板偏移超出範圍",
-        },
-    }
-    lang = normalize_language(language)
-    return labels.get(lang, labels["en"]).get(issue, issue)
-
-
-def _color_item_label(item: dict[str, object], language: str) -> str:
-    """Return a localized label for a serialized color-check item."""
-    label = item.get("class_name") or item.get("class")
-    if label:
-        return str(label)
-    key = "full_frame" if item.get("index") == -1 else "unknown_item"
-    return tr(normalize_language(language), key)
-
-
-def _color_check_failure_text(item: dict[str, object], language: str) -> str:
-    """Return a localized description of one failed color-check item.
-
-    Shares its classification with the main verdict message
-    (:func:`core.services.results.customer_message.classify_color_check_failure`)
-    so a color swap and a confidence shortfall are described the same way here
-    as in the primary operator guidance card, instead of this detail view
-    showing only the detected class the way the guidance card used to.
-    """
-    description = classify_color_check_failure(item)
-    lang = normalize_language(language)
-    if description.kind == COLOR_FAILURE_MISMATCH:
-        return tr(lang, "color_mismatch").format(
-            class_name=description.class_name, predicted=description.predicted_color
-        )
-    if description.kind == COLOR_FAILURE_LOW_CONFIDENCE:
-        return tr(lang, "color_low_confidence").format(
-            class_name=description.class_name
-        )
-    return _color_item_label(item, language)
+# Moved to app.gui.verdict_presentation so the verdict column and this
+# module share one wording; the old private names stay for callers.
+_alignment_issue_label = alignment_issue_label
+_color_item_label = color_item_label
+_color_check_failure_text = color_check_failure_text

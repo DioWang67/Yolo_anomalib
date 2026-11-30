@@ -393,6 +393,7 @@ class LightHandlerMixin:
         self.statusBar().showMessage(self._t("light_connected", port=device), 3000)
 
     def _report_light_error(self, exc: Exception) -> None:
+        self._notify_light_state("error")
         self.log_message(self._t("light_send_failed", error=exc))
         QMessageBox.critical(
             self,
@@ -406,6 +407,10 @@ class LightHandlerMixin:
             self._stop_light_keepalive()
             return
         self._light_keepalive_value = brightness_value
+        controller = getattr(self, "_light_controller", None)
+        max_value = int(getattr(controller, "max_value", 0) or 0)
+        percent = round(brightness_value / max_value * 100) if max_value > 0 else 0
+        self._notify_light_state("on", percent)
         timer = getattr(self, "_light_keepalive_timer", None)
         if timer is None:
             timer = QTimer(self)
@@ -421,6 +426,7 @@ class LightHandlerMixin:
         if timer is not None:
             timer.stop()
         self._light_keepalive_value = 0
+        self._notify_light_state("off")
 
     def _send_light_keepalive(self) -> None:
         """Refresh the current brightness without showing modal errors."""
@@ -433,7 +439,19 @@ class LightHandlerMixin:
             controller.set_brightness(value)
         except LightControlError as exc:
             self._stop_light_keepalive()
+            self._notify_light_state("error")
             self.log_message(self._t("light_send_failed", error=exc))
+
+    def _notify_light_state(self, state: str, percent: int = 0) -> None:
+        """Mirror the light onto the top bar; the keepalive is the source.
+
+        The keepalive value is the only record of what was last sent, so the
+        chip follows it rather than querying the controller, which has no
+        read-back command.
+        """
+        bar = getattr(self, "station_top_bar", None)
+        if bar is not None:
+            bar.set_light_state(state, percent)
 
     def shutdown_light(self) -> None:
         """Close the serial port during application shutdown (best effort)."""

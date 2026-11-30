@@ -13,11 +13,13 @@ from core.types import DetectionItem, DetectionResult
 @pytest.mark.parametrize(
     ("status", "expected"),
     (
-        ("PASS", "PASS"),
-        ("FAIL", "FAIL"),
-        ("DETECTION_FAIL", "DETECTION FAIL"),
+        # The lamp speaks the line's vocabulary: OK / NG, whichever stage
+        # produced the NG (that detail belongs in the verdict rows).
+        ("PASS", "OK"),
+        ("FAIL", "NG"),
+        ("DETECTION_FAIL", "NG"),
         ("ERROR", "ERROR"),
-        ("INFERENCE_ERROR", "INFERENCE ERROR"),
+        ("INFERENCE_ERROR", "ERROR"),
         ("", "READY"),
         ("custom", "CUSTOM"),
     ),
