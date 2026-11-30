@@ -333,6 +333,9 @@ class DetectionSystemGUI(
         self.engineering_settings_page.configure_tab_order(
             self.control_panel.engineering_focus_widgets()
         )
+        self.control_panel.install_calibration_preview(
+            self.engineering_settings_page.preview_card
+        )
         self.workspace_stack.addWidget(self.engineering_settings_page)
         self.workspace_stack.addWidget(self.inspection_history_page)
 

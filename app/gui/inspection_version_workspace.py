@@ -85,6 +85,24 @@ def _detail_value(
     return str(payload.get(key) or "")
 
 
+
+_GENERIC_ARTIFACT_NAMES = frozenset({"config.json", "manifest.json", "config.yaml"})
+
+
+def short_source_name(source: object) -> str:
+    """A table-sized name for a component's file; the full path goes in a tooltip.
+
+    Colour revisions and profiles all end in ``config.json`` / ``manifest.json``
+    under an id-named folder, so the folder's first characters are what tells
+    two rows apart. Model files carry their own version in the file name.
+    """
+    path = Path(str(source or ""))
+    if not path.name:
+        return ""
+    if path.name.lower() in _GENERIC_ARTIFACT_NAMES and path.parent.name:
+        return f"{path.parent.name[:8]}…/{path.name}"
+    return path.name
+
 class InspectionVersionWorkspace(QWidget):
     """Manage components, candidates, validation and deployment in one page."""
 
@@ -131,8 +149,10 @@ class InspectionVersionWorkspace(QWidget):
 
         self.production_summary = QLabel("目前正式組合：—")
         self.production_summary.setWordWrap(True)
+        # Information, not a verdict: green is kept for OK.
         self.production_summary.setStyleSheet(
-            f"background:{theme.OK.soft};color:{theme.OK.on_soft};border:1px solid {theme.OK.border};border-radius:6px;padding:10px;font-weight:600;"
+            f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};border:1px solid {theme.AUX_BLUE};"
+            "border-radius:6px;padding:10px;font-weight:600;"
         )
         layout.addWidget(self.production_summary)
 
@@ -443,11 +463,13 @@ class InspectionVersionWorkspace(QWidget):
                 record.version,
                 record.integrity,
                 format_local_timestamp(record.created_at),
-                str(record.source_path),
+                short_source_name(record.source_path),
             )
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 item.setData(_RECORD_ROLE, record)
+                if column == len(values) - 1:
+                    item.setToolTip(str(record.source_path))
                 self.component_table.setItem(row, column, item)
         if visible:
             self.component_table.selectRow(0)

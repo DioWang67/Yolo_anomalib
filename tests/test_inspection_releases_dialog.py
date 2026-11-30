@@ -491,7 +491,7 @@ def test_control_panel_emits_release_manager_request(qapp, tmp_path):
         assert [
             panel.engineering_tabs.tabText(index)
             for index in range(panel.engineering_tabs.count())
-        ] == ["版本與上線", "模型補訓", "設備與系統"]
+        ] == ["版本與上線", "模型補訓", "設備與系統", "一般與安全"]
     finally:
         panel.close()
 

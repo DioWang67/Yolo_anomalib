@@ -181,6 +181,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   active release's version, or config.yaml when there is none. It used to
   say "the deployed files" even where a release pins another config.
 
+- The engineering console is laid out as pages, not a tab strip: a fixed
+  side navigation (版本與上線, 模型補訓, 設備與系統, and a new 一般與安全
+  page for language, model type and PIN) replaces the tabs, whose bar
+  shifted whenever a page grew a preview. The calibration live preview moved
+  from above every page into the auto-trigger calibration it serves; action
+  buttons no longer stretch across the page; the red full-width 鎖定工程師模式
+  is hidden because the header's 返回檢測並鎖定 does the same. The version
+  table shows a short source name with the full path as a tooltip, and the
+  header title is bold again (the stylesheet's bold never reached the
+  JhengHei fallback). Info chips and banners use the primary blue; green
+  stays for OK.
+
 ### Removed
 - `ModelVersionsDialog` (`app/gui/model_versions_dialog.py`) and its
   launcher. Nothing opened it since 模型與顏色版本 moved to the component
