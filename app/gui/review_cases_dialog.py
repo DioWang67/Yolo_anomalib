@@ -39,16 +39,12 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.async_image_service import AsyncImageService
 from app.gui.dialog_geometry import configure_responsive_dialog
 from app.gui.historical_cleanup_dialog import HistoricalCleanupDialog
 from app.gui.historical_cleanup_view_model import HistoricalCleanupViewModel
 from app.gui.hover_help import HoverHelpBadge
-from app.gui.training_launcher import (
-    TrainingLaunchError,
-    WorkerOutputReader,
-    launch_retraining_worker,
-)
 from app.gui.processing_batch_dialog import (
     ProcessingBatchDialog,
     processing_annotation_step_enabled,
@@ -74,6 +70,11 @@ from app.gui.training_batch_dialog import (
     COLOR_REVIEW_LABELS,
     DIRECT_TRAIN_LABELS,
     TrainingBatchDialog,
+)
+from app.gui.training_launcher import (
+    TrainingLaunchError,
+    WorkerOutputReader,
+    launch_retraining_worker,
 )
 from core.retraining_options import POSITION_MODE_YOLO_ONLY, RetrainingOptions
 from core.services.inspection_repository import InspectionRepository
@@ -1078,7 +1079,7 @@ class ReviewCasesDialog(QDialog):
         panel.setObjectName(f"{object_name}Panel")
         panel.setStyleSheet(
             f"QFrame#{object_name}Panel {{"
-            "background:#f7f9fc;border:1px solid #dce3ec;"
+            f"background:{theme.CANVAS};border:1px solid {theme.BORDER};"
             "border-radius:9px;}"
         )
         heading_row = QHBoxLayout(panel)
@@ -1087,7 +1088,7 @@ class ReviewCasesDialog(QDialog):
         heading = QLabel(title)
         heading.setObjectName(object_name)
         heading.setStyleSheet(
-            "font-size:14pt;font-weight:600;color:#1f3347;border:0;"
+            f"font-size:14pt;font-weight:600;color:{theme.TEXT};border:0;"
         )
         heading_row.addWidget(heading)
         if context_text:
@@ -1095,7 +1096,7 @@ class ReviewCasesDialog(QDialog):
             context.setObjectName("reviewTargetScope")
             context.setToolTip(context_tooltip or "")
             context.setStyleSheet(
-                "color:#166044;background:#e9f7ef;border:1px solid #b5dbc5;"
+                f"color:{theme.OK.on_soft};background:{theme.OK.soft};border:1px solid {theme.OK.border};"
                 "border-radius:11px;padding:3px 9px;font-weight:600;"
             )
             heading_row.addWidget(context)
@@ -1166,8 +1167,8 @@ class ReviewCasesDialog(QDialog):
         root_layout.setContentsMargins(14, 12, 14, 14)
         root_layout.setSpacing(10)
         self.setStyleSheet(
-            "QDialog { background:#f3f6fa;"
-            "font-family:'Segoe UI','Microsoft JhengHei';font-size:10pt; }"
+            f"QDialog {{ background:{theme.CANVAS};"
+            f"font-family:{theme.font_family_css()};font-size:10pt; }}"
         )
         if self._embedded and self._show_embedded_navigation:
             navigation = QHBoxLayout()
@@ -1251,11 +1252,11 @@ class ReviewCasesDialog(QDialog):
         footer = QGridLayout()
         self.review_selection_summary = QLabel()
         self.review_selection_summary.setStyleSheet(
-            "font-size:11pt;font-weight:bold;color:#344054;"
+            f"font-size:11pt;font-weight:bold;color:{theme.TEXT};"
         )
         footer.addWidget(self.review_selection_summary, 0, 0, 1, 2)
         self.review_selection_saved_label = QLabel()
-        self.review_selection_saved_label.setStyleSheet("color:#237a3b;")
+        self.review_selection_saved_label.setStyleSheet(f"color:{theme.OK.on_soft};")
         footer.addWidget(self.review_selection_saved_label, 0, 2, 1, 2)
         close_button = QPushButton(self._text("關閉", "Close"))
         close_button.clicked.connect(self.reject)
@@ -1272,8 +1273,8 @@ class ReviewCasesDialog(QDialog):
         )
         self.start_review_button.setMinimumHeight(44)
         self.start_review_button.setStyleSheet(
-            "QPushButton { background:#237a3b;color:white;font-weight:bold;padding:8px 18px; }"
-            "QPushButton:disabled { background:#9aa0a6; }"
+            f"QPushButton {{ background:{theme.OK.on_soft};color:white;font-weight:bold;padding:8px 18px; }}"
+            f"QPushButton:disabled {{ background:{theme.DISABLED_FILL}; }}"
         )
         self.start_review_button.clicked.connect(
             self._show_selected_review_page
@@ -1315,7 +1316,7 @@ class ReviewCasesDialog(QDialog):
         footer = QGridLayout()
         self.selected_review_summary = QLabel()
         self.selected_review_summary.setStyleSheet(
-            "font-size:11pt;font-weight:bold;color:#344054;"
+            f"font-size:11pt;font-weight:bold;color:{theme.TEXT};"
         )
         footer.addWidget(self.selected_review_summary, 0, 0, 1, 3)
         choose_more_button = QPushButton(
@@ -1331,8 +1332,8 @@ class ReviewCasesDialog(QDialog):
         )
         self.classify_selected_button.setMinimumHeight(44)
         self.classify_selected_button.setStyleSheet(
-            "QPushButton { background:#237a3b;color:white;font-weight:bold;padding:8px 18px; }"
-            "QPushButton:disabled { background:#9aa0a6; }"
+            f"QPushButton {{ background:{theme.OK.on_soft};color:white;font-weight:bold;padding:8px 18px; }}"
+            f"QPushButton:disabled {{ background:{theme.DISABLED_FILL}; }}"
         )
         self.classify_selected_button.clicked.connect(self._start_selected_review)
         footer.addWidget(choose_more_button, 1, 0)
@@ -1357,7 +1358,7 @@ class ReviewCasesDialog(QDialog):
         layout.setSpacing(6)
 
         self.progress_label = QLabel()
-        self.progress_label.setStyleSheet("font-size:11pt;font-weight:bold;color:#243447;")
+        self.progress_label.setStyleSheet(f"font-size:11pt;font-weight:bold;color:{theme.TEXT};")
         layout.addWidget(self.progress_label)
 
         splitter = QSplitter(Qt.Horizontal)
@@ -1401,8 +1402,8 @@ class ReviewCasesDialog(QDialog):
         self.review_details_toggle.setObjectName("ReviewDetailsToggle")
         self.review_details_toggle.setCheckable(True)
         self.review_details_toggle.setStyleSheet(
-            "QPushButton { text-align:left;background:#eef2f6;color:#344054;"
-            "border:1px solid #c8d1dc;border-radius:5px;padding:7px 9px; }"
+            f"QPushButton {{ text-align:left;background:{theme.CANVAS};color:{theme.TEXT};"
+            f"border:1px solid {theme.BORDER};border-radius:5px;padding:7px 9px; }}"
         )
         self.review_details_toggle.toggled.connect(self._toggle_review_details)
         self.review_details_panel = QFrame()
@@ -1423,7 +1424,7 @@ class ReviewCasesDialog(QDialog):
             (self._text("目前覆核語意", "Current review semantics"), self.domain_summary_label),
         ):
             title_label = QLabel(title)
-            title_label.setStyleSheet("font-weight:bold;color:#344054;margin-top:6px;")
+            title_label.setStyleSheet(f"font-weight:bold;color:{theme.TEXT};margin-top:6px;")
             target.setWordWrap(True)
             target.setTextInteractionFlags(Qt.TextSelectableByMouse)
             target.setMinimumWidth(0)
@@ -1454,9 +1455,9 @@ class ReviewCasesDialog(QDialog):
             self._text("不納入本次處理", "Exclude from this review run")
         )
         for position, (button, color) in enumerate((
-            (self.pass_review_button, "#237a3b"),
-            (self.fail_review_button, "#b42318"),
-            (self.skip_review_button, "#5f6368"),
+            (self.pass_review_button, f"{theme.OK.on_soft}"),
+            (self.fail_review_button, f"{theme.NG.fill}"),
+            (self.skip_review_button, f"{theme.NEUTRAL.on_soft}"),
         )):
             button.setMinimumHeight(44)
             button.setStyleSheet(
@@ -1493,7 +1494,7 @@ class ReviewCasesDialog(QDialog):
         self.proposed_semantics_label = QLabel()
         self.proposed_semantics_label.setWordWrap(True)
         self.proposed_semantics_label.setStyleSheet(
-            "background:#eef6ff;color:#174a7e;padding:6px;"
+            f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};padding:6px;"
         )
         self.save_fail_button = QPushButton(self._text("儲存 FAIL", "Save FAIL"))
         self.save_fail_button.setMinimumHeight(38)
@@ -1646,7 +1647,7 @@ class ReviewCasesDialog(QDialog):
         failure_category_title = QLabel(
             self._text("失敗原因分類（不影響送訓路由）：", "Failure cause (does not change routing):")
         )
-        failure_category_title.setStyleSheet("font-weight:bold;color:#344054;")
+        failure_category_title.setStyleSheet(f"font-weight:bold;color:{theme.TEXT};")
         failure_category_layout.addWidget(failure_category_title)
         self.failure_category_buttons: dict[str, QPushButton] = {}
         for category, zh_label, en_label in FAILURE_CATEGORY_ACTIONS:
@@ -1660,7 +1661,7 @@ class ReviewCasesDialog(QDialog):
             self.failure_category_buttons[category] = button
             failure_category_layout.addWidget(button)
         self.failure_classification_label = QLabel()
-        self.failure_classification_label.setStyleSheet("color:#174a7e;font-weight:bold;")
+        self.failure_classification_label.setStyleSheet(f"color:{theme.PRIMARY};font-weight:bold;")
         failure_category_layout.addWidget(self.failure_classification_label)
         self.clear_failure_category_button = QPushButton(
             self._text("清除失敗原因", "Clear failure cause")
@@ -1685,7 +1686,7 @@ class ReviewCasesDialog(QDialog):
         self.triage_panel = QFrame()
         self.triage_panel.setObjectName("TriagePanel")
         self.triage_panel.setStyleSheet(
-            "QFrame#TriagePanel { background:#f8fafc; border:1px solid #d8dee6; "
+            f"QFrame#TriagePanel {{ background:{theme.CANVAS}; border:1px solid {theme.BORDER}; "
             "border-radius:8px; }"
         )
         triage_layout = QVBoxLayout(self.triage_panel)
@@ -1696,7 +1697,7 @@ class ReviewCasesDialog(QDialog):
                 "Manual review: choose Pass, Fail, or Skip",
             )
         )
-        triage_title.setStyleSheet("font-size:11pt;font-weight:bold;color:#344054;")
+        triage_title.setStyleSheet(f"font-size:11pt;font-weight:bold;color:{theme.TEXT};")
         triage_layout.addWidget(triage_title)
 
         outcome_row = QHBoxLayout()
@@ -1704,9 +1705,9 @@ class ReviewCasesDialog(QDialog):
         self.fail_review_button = QPushButton(self._text("FAIL", "FAIL"))
         self.skip_review_button = QPushButton(self._text("略過", "SKIP"))
         for button, color in (
-            (self.pass_review_button, "#237a3b"),
-            (self.fail_review_button, "#b42318"),
-            (self.skip_review_button, "#5f6368"),
+            (self.pass_review_button, f"{theme.OK.on_soft}"),
+            (self.fail_review_button, f"{theme.NG.fill}"),
+            (self.skip_review_button, f"{theme.NEUTRAL.on_soft}"),
         ):
             button.setMinimumHeight(44)
             button.setStyleSheet(
@@ -1787,7 +1788,7 @@ class ReviewCasesDialog(QDialog):
             button.setStyleSheet(
                 f"QPushButton {{ background: {ACTION_COLORS[value]}; color: white; "
                 "font-weight: bold; padding: 8px; } "
-                "QPushButton:checked { border: 4px solid #ffd54f; }"
+                f"QPushButton:checked {{ border: 4px solid {theme.WARN.border}; }}"
             )
             button.setCheckable(True)
             button.clicked.connect(lambda _checked=False, selected=value: self._handle_review_action(selected))
@@ -1802,7 +1803,7 @@ class ReviewCasesDialog(QDialog):
         self.feedback_label.setMinimumHeight(32)
         self.feedback_label.setAlignment(Qt.AlignCenter)
         self.feedback_label.setStyleSheet(
-            "QLabel { color: #1b5e20; background: #e8f5e9; font-size: 11pt; font-weight: bold; padding: 5px; }"
+            f"QLabel {{ color: {theme.OK.on_soft}; background: {theme.OK.soft}; font-size: 11pt; font-weight: bold; padding: 5px; }}"
         )
         layout.addWidget(self.feedback_label)
         self.retry_save_button = QPushButton(self._text("重試保存", "Retry save"))
@@ -1815,7 +1816,7 @@ class ReviewCasesDialog(QDialog):
         self.reprocess_button.setStyleSheet(
             "QPushButton { background:#6f42c1;color:white;font-weight:bold;"
             "border:0;border-radius:5px;padding:8px 14px; }"
-            "QPushButton:disabled { background:#9aa0a6; }"
+            f"QPushButton:disabled {{ background:{theme.DISABLED_FILL}; }}"
         )
         self.reprocess_button.clicked.connect(self._requeue_handed_off_scope)
         self.reprocess_button.setVisible(False)
@@ -1823,7 +1824,7 @@ class ReviewCasesDialog(QDialog):
 
         workspace_layout = QHBoxLayout()
         workspace_title = QLabel(self._text("資料工作台", "Data workspace"))
-        workspace_title.setStyleSheet("font-weight:bold;color:#344054;padding-right:8px;")
+        workspace_title.setStyleSheet(f"font-weight:bold;color:{theme.TEXT};padding-right:8px;")
         workspace_layout.addWidget(workspace_title)
         self.previous_button = QPushButton(self._text("上一張", "Previous"))
         self.previous_button.clicked.connect(lambda: self._move(-1))
@@ -1837,8 +1838,8 @@ class ReviewCasesDialog(QDialog):
         )
         self.export_button.setMinimumHeight(42)
         self.export_button.setStyleSheet(
-            "QPushButton { background: #237a3b; color: white; font-weight: bold; "
-            "padding: 8px 14px; } QPushButton:disabled { background: #9aa0a6; }"
+            f"QPushButton {{ background: {theme.OK.on_soft}; color: white; font-weight: bold; "
+            f"padding: 8px 14px; }} QPushButton:disabled {{ background: {theme.DISABLED_FILL}; }}"
         )
         self.export_button.clicked.connect(self._open_selected_training_queue)
         report_miss_button = QPushButton(
@@ -1857,8 +1858,8 @@ class ReviewCasesDialog(QDialog):
         self.batch_preview_button = QPushButton(self._text("待送清單", "Pending queue"))
         self.batch_preview_button.setMinimumHeight(42)
         self.batch_preview_button.setStyleSheet(
-            "QPushButton { background: #2563a6; color: white; font-weight: bold; "
-            "padding: 8px 14px; } QPushButton:disabled { background: #9aa0a6; }"
+            f"QPushButton {{ background: {theme.PRIMARY}; color: white; font-weight: bold; "
+            f"padding: 8px 14px; }} QPushButton:disabled {{ background: {theme.DISABLED_FILL}; }}"
         )
         self.batch_preview_button.clicked.connect(self._open_selected_training_queue)
         self.submission_history_button = QPushButton(
@@ -1866,14 +1867,14 @@ class ReviewCasesDialog(QDialog):
         )
         self.submission_history_button.setMinimumHeight(42)
         self.submission_history_button.setStyleSheet(
-            "QPushButton { background: #495867; color: white; font-weight: bold; "
+            f"QPushButton {{ background: {theme.NEUTRAL.on_soft}; color: white; font-weight: bold; "
             "padding: 8px 14px; }"
         )
         self.submission_history_button.clicked.connect(self._open_submission_history)
         self.progress_button = QPushButton(self._text("補訓進度", "Training progress"))
         self.progress_button.setMinimumHeight(42)
         self.progress_button.setStyleSheet(
-            "QPushButton { background: #00796b; color: white; font-weight: bold; "
+            f"QPushButton {{ background: {theme.PRIMARY}; color: white; font-weight: bold; "
             "padding: 8px 14px; }"
         )
         self.progress_button.clicked.connect(self._open_update_progress)
@@ -2354,7 +2355,9 @@ class ReviewCasesDialog(QDialog):
         label = QLabel(title)
         label.setAlignment(Qt.AlignCenter)
         label.setMinimumSize(280, 240)
-        label.setStyleSheet("QLabel { background: #202124; color: white; }")
+        label.setStyleSheet(
+            f"QLabel {{ background: {theme.IMAGE_BACKDROP}; color: {theme.IMAGE_BACKDROP_TEXT}; }}"
+        )
         return label
 
     def _show_current(self) -> None:
@@ -2902,7 +2905,7 @@ class ReviewCasesDialog(QDialog):
     def _set_feedback_error_state(self, is_error: bool) -> None:
         self.feedback_label.setStyleSheet(
             "QLabel { color:%s;background:%s;padding:5px;font-weight:bold; }"
-            % (("#8b1e1e", "#fdecec") if is_error else ("#1b5e20", "#e8f5e9"))
+            % ((f"{theme.NG.on_soft}", f"{theme.NG.soft}") if is_error else (f"{theme.OK.on_soft}", f"{theme.OK.soft}"))
         )
 
     def _set_color_review(
@@ -4163,7 +4166,7 @@ class ReviewCasesDialog(QDialog):
         title_label = QLabel(title)
         title_label.setAlignment(Qt.AlignCenter)
         title_label.setStyleSheet(
-            "font-size:22pt;font-weight:bold;color:#00796b;padding:12px;"
+            f"font-size:22pt;font-weight:bold;color:{theme.OK.on_soft};padding:12px;"
         )
         layout.addWidget(title_label)
         summary_label = QLabel(f"{summary}\n\n{explanation}")
@@ -4171,8 +4174,8 @@ class ReviewCasesDialog(QDialog):
         summary_label.setAlignment(Qt.AlignCenter)
         summary_label.setWordWrap(True)
         summary_label.setStyleSheet(
-            "font-size:12pt;color:#243447;background:#e0f2f1;"
-            "border:1px solid #80cbc4;border-radius:8px;padding:18px;"
+            f"font-size:12pt;color:{theme.TEXT};background:{theme.OK.soft};"
+            f"border:1px solid {theme.OK.border};border-radius:8px;padding:18px;"
         )
         layout.addWidget(summary_label)
         actions = QHBoxLayout()
@@ -4487,6 +4490,7 @@ class ReviewCasesDialog(QDialog):
     def _open_update_progress(self) -> None:
         """Show progress in the current workspace without blocking navigation."""
         from app.gui.model_update_status_dialog import ModelUpdateStatusDialog
+        from core.services.deployment_liveness import DeploymentLivenessReader
 
         dialog = ModelUpdateStatusDialog(
             data_root=self.training_data_dir,
@@ -4495,6 +4499,9 @@ class ReviewCasesDialog(QDialog):
             selected_area=self.area,
             background_refresh=True,
             embedded=self._embedded,
+            liveness_reader=DeploymentLivenessReader.for_station(
+                self.inference_models_dir, self.inference_station_data_dir
+            ),
             parent=self,
         )
         if self._embedded:

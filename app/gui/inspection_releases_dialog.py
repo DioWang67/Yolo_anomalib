@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -23,6 +22,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.inspection_release_presentation import (
     format_component_summary,
     format_local_timestamp,
@@ -90,7 +90,7 @@ class InspectionReleasesDialog(QDialog):
 
         self.active_label = QLabel("目前套用：讀取中…")
         self.active_label.setStyleSheet(
-            "font-weight: 600; color: #0f766e; padding: 6px;"
+            f"font-weight: 600; color: {theme.OK.on_soft}; padding: 6px;"
         )
         layout.addWidget(self.active_label)
 
@@ -106,7 +106,7 @@ class InspectionReleasesDialog(QDialog):
 
         self.details = QLabel("選取組合版本以查看驗收規則。")
         self.details.setWordWrap(True)
-        self.details.setStyleSheet("background: #f3f4f6; padding: 8px;")
+        self.details.setStyleSheet(f"background: {theme.CANVAS}; padding: 8px;")
         layout.addWidget(self.details)
 
         actions = QHBoxLayout()
@@ -423,15 +423,9 @@ class InspectionReleasesDialog(QDialog):
         )
 
     def _next_release_version(self) -> str:
-        patches = []
-        for release in self._releases:
-            match = re.fullmatch(
-                r"inspection-v1\.0\.(\d+)",
-                release.display_version.strip(),
-            )
-            if match:
-                patches.append(int(match.group(1)))
-        return f"inspection-v1.0.{max(patches, default=0) + 1}"
+        from core.services.retrain_release_candidate import next_release_display_version
+
+        return next_release_display_version(self._releases)
 
     def _guard_idle(self) -> bool:
         if not self.is_inspection_running():

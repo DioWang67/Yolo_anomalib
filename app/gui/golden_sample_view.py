@@ -6,6 +6,8 @@ from PyQt5.QtCore import QRectF, Qt
 from PyQt5.QtGui import QColor, QImage, QPainter, QPen
 from PyQt5.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
+from app.gui import theme
+
 _NAMES = {"red": "紅線", "green": "綠線", "orange": "橘線", "yellow": "黃線", "black": "黑線"}
 
 #: ΔE76 spread across the 4x4 cells below which the grid says nothing the
@@ -35,7 +37,7 @@ class CropView(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor("#eef2f6"))
+        painter.fillRect(self.rect(), QColor(f"{theme.CANVAS}"))
         if self._image is None:
             painter.setPen(QColor("#66788a"))
             painter.drawText(self.rect(), Qt.AlignCenter, "尚無影像")
@@ -86,12 +88,12 @@ class GoldenEvidenceView(QScrollArea):
     def _card(self, preview):
         card = QFrame()
         card.setObjectName("evidenceCard")
-        card.setStyleSheet("QFrame#evidenceCard {background: white; border: 1px solid #d8e2ec; border-radius: 6px;}")
+        card.setStyleSheet(f"QFrame#evidenceCard {{background: white; border: 1px solid {theme.BORDER}; border-radius: 6px;}}")
         layout = QVBoxLayout(card)
         row = preview["row"]
         state = "待檢查" if row is None else ("需處理" if row["reasons"] else "穩定")
         title = QLabel(f"{preview['position']} · {color_label(preview['color'])}　{state}")
-        title.setStyleSheet("font-weight: bold; color: " + ("#b42318" if row and row["reasons"] else "#243b53"))
+        title.setStyleSheet("font-weight: bold; color: " + (f"{theme.NG.on_soft}" if row and row["reasons"] else f"{theme.TEXT}"))
         layout.addWidget(title)
         images = QHBoxLayout()
         for kind, caption in (
@@ -140,8 +142,8 @@ class GoldenEvidenceView(QScrollArea):
         if max(cells) - min(cells) <= UNIFORM_CELL_TOLERANCE:
             label = QLabel(f"{len(cells)} 個取樣區域一致偏移 {max(cells):.1f}")
             label.setStyleSheet(
-                "background: %s; color: #243b53; padding: 4px;"
-                % ("#fee4e2" if max(cells) > limit else "#e3f3eb")
+                f"background: %s; color: {theme.TEXT}; padding: 4px;"
+                % (f"{theme.NG.soft}" if max(cells) > limit else f"{theme.OK.soft}")
             )
             grid.addWidget(label, 0, 0)
             return grid
@@ -150,9 +152,9 @@ class GoldenEvidenceView(QScrollArea):
                 label = QLabel("—" if value is None else f"{value:.1f}")
                 label.setAlignment(Qt.AlignCenter)
                 if value is None:
-                    color, text = "#eef2f6", "#8a99a8"
+                    color, text = f"{theme.SURFACE}", f"{theme.TEXT_MUTED}"
                 else:
-                    color, text = ("#fee4e2" if value > limit else "#e3f3eb"), "#243b53"
+                    color, text = (f"{theme.NG.soft}" if value > limit else f"{theme.OK.soft}"), f"{theme.TEXT}"
                 label.setStyleSheet(f"background: {color}; color: {text}; padding: 2px;")
                 grid.addWidget(label, y, x)
         return grid

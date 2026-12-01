@@ -28,11 +28,18 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.gui import theme
 from app.gui.dialog_geometry import configure_responsive_dialog
 from app.gui.training_launcher import (
     TrainingLaunchError,
     WorkerOutputReader,
     launch_retraining_worker,
+)
+from core.services.deployment_liveness import (
+    DeploymentLiveness,
+    DeploymentLivenessReader,
+    DeploymentLivenessReport,
+    UnknownCause,
 )
 from tools.operator_job_control import (
     OperatorJobControlError,
@@ -61,17 +68,17 @@ STATE_LABELS = {
 }
 
 STATE_COLORS = {
-    "deployed": "#dff3e4",
-    "failed": "#fde2e2",
-    "cancelled": "#eeeeee",
-    "cancelling": "#fff3cd",
-    "unresponsive": "#fde2e2",
-    "waiting_annotation": "#fff3cd",
-    "waiting_feedback": "#fff3cd",
-    "training": "#dceeff",
-    "evaluating": "#e8e1f5",
-    "deploying": "#dff0f0",
-    "invalid": "#fde2e2",
+    "deployed": f"{theme.OK.soft}",
+    "failed": f"{theme.NG.soft}",
+    "cancelled": f"{theme.CANVAS}",
+    "cancelling": f"{theme.WARN.soft}",
+    "unresponsive": f"{theme.NG.soft}",
+    "waiting_annotation": f"{theme.WARN.soft}",
+    "waiting_feedback": f"{theme.WARN.soft}",
+    "training": f"{theme.PRIMARY_SOFT}",
+    "evaluating": f"{theme.PRIMARY_SOFT}",
+    "deploying": f"{theme.OK.soft}",
+    "invalid": f"{theme.NG.soft}",
 }
 
 OPERATOR_WORKFLOW_STEPS = (
@@ -103,6 +110,36 @@ TASK_STEP_INDEX = {
     "yolo_train": 2,
     "yolo_evaluation": 3,
     "deploy": 4,
+}
+
+LIVENESS_NOTICE_STYLES = {
+    DeploymentLiveness.AWAITING_RELEASE: (
+        f"background: {theme.WARN.soft}; color: {theme.WARN.on_soft}; border: 1px solid {theme.WARN.border}; "
+        "border-radius: 6px; padding: 8px 10px; font-weight: 600;"
+    ),
+    DeploymentLiveness.LIVE: (
+        f"background: {theme.OK.soft}; color: {theme.OK.on_soft}; border: 1px solid {theme.OK.border}; "
+        "border-radius: 6px; padding: 8px 10px;"
+    ),
+    DeploymentLiveness.NO_ACTIVE_RELEASE: (
+        f"background: {theme.PRIMARY_SOFT}; color: {theme.PRIMARY}; border: 1px solid {theme.AUX_BLUE}; "
+        "border-radius: 6px; padding: 8px 10px;"
+    ),
+    DeploymentLiveness.UNKNOWN: (
+        f"background: {theme.CANVAS}; color: {theme.TEXT}; border: 1px solid {theme.BORDER}; "
+        "border-radius: 6px; padding: 8px 10px;"
+    ),
+}
+
+# Same wash as the other "needs a person" states, so the row stops reading as done.
+AWAITING_RELEASE_ROW_COLOR = f"{theme.WARN.soft}"
+
+UNKNOWN_LIVENESS_REASONS = {
+    UnknownCause.INVALID_TARGET: ("產品或區域名稱無效", "the product or area name is invalid"),
+    UnknownCause.NOT_DEPLOYED: ("找不到這個產品的部署紀錄", "no deployment record was found for this target"),
+    UnknownCause.MANIFEST_UNREADABLE: ("部署紀錄無法讀取", "the deployment record cannot be read"),
+    UnknownCause.RELEASE_UNREADABLE: ("啟用中的發版無法通過驗證", "the active release failed verification"),
+    UnknownCause.RELEASE_WITHOUT_YOLO: ("啟用中的發版沒有 YOLO 模型", "the active release has no YOLO model"),
 }
 
 JOB_ROLE = Qt.UserRole
@@ -174,6 +211,37 @@ class ModelUpdateJob:
     imgsz: int = 0
     position_training_mode: str = "auto"
     position_activation: str = "preserve"
+    #: Recorded by the training side when the job reaches "deployed" and the
+    #: station's manifest is this job's; empty for older jobs.
+    deployed_version: str = ""
+    deployed_weight_sha256: str = ""
+    #: "retrain", or "new_model" for a model trained from scratch (新模型).
+    job_kind: str = "retrain"
+
+
+def _job_dirs(root: Path) -> list[Path]:
+    """Every operator job folder: retraining jobs, then each new-model job's.
+
+    A new-model job keeps its own data root under ``new_models/<job_id>`` so
+    its images never mix with the accumulated retraining set; its job folder
+    sits inside that root, and is listed here so progress, liveness and the
+    accept-and-go-live steps treat it like any other job.
+    """
+    roots = [root / ".operator_handoff" / "jobs"]
+    new_models = root / "new_models"
+    if new_models.is_dir():
+        roots.extend(
+            job_root / ".operator_handoff" / "jobs"
+            for job_root in sorted(new_models.iterdir())
+            if job_root.is_dir()
+        )
+    return [
+        job_dir
+        for jobs_root in roots
+        if jobs_root.is_dir()
+        for job_dir in jobs_root.iterdir()
+        if job_dir.is_dir()
+    ]
 
 
 def workflow_step_index(state: str, current_task: str = "") -> int:
@@ -183,6 +251,11 @@ def workflow_step_index(state: str, current_task: str = "") -> int:
     if normalized_state in {"failed", "cancelled", "cancelling", "unresponsive"}:
         return TASK_STEP_INDEX.get(normalized_task, 0)
     return STATE_STEP_INDEX.get(normalized_state, 0)
+
+
+def _normalized_sha256(value: object) -> str:
+    text = str(value or "").strip().lower()
+    return text if len(text) == 64 and all(char in "0123456789abcdef" for char in text) else ""
 
 
 def load_model_update_jobs(data_root: str | Path) -> list[ModelUpdateJob]:
@@ -196,14 +269,9 @@ def load_model_update_jobs(data_root: str | Path) -> list[ModelUpdateJob]:
         the ``invalid`` state instead of disappearing silently.
     """
     root = Path(data_root).expanduser().resolve()
-    jobs_root = root / ".operator_handoff" / "jobs"
-    if not jobs_root.is_dir():
-        return []
     hidden_job_ids = load_hidden_record_ids(root, "model_update_jobs")
     jobs: list[ModelUpdateJob] = []
-    for job_dir in jobs_root.iterdir():
-        if not job_dir.is_dir():
-            continue
+    for job_dir in _job_dirs(root):
         if (
             (job_dir / "workspace.json").is_file()
             and not (job_dir / "handoff.json").is_file()
@@ -294,6 +362,9 @@ def load_model_update_jobs(data_root: str | Path) -> list[ModelUpdateJob]:
                 position_activation=str(
                     training_options.get("position_activation") or "preserve"
                 ),
+                deployed_version=str(status.get("deployed_version") or "").strip(),
+                deployed_weight_sha256=_normalized_sha256(status.get("deployed_weight_sha256")),
+                job_kind=str(handoff.get("job_kind") or "retrain"),
             )
         )
     return sorted(
@@ -352,10 +423,18 @@ class ModelUpdateStatusDialog(QDialog):
         selected_area: str | None = None,
         background_refresh: bool = False,
         embedded: bool = False,
+        liveness_reader: DeploymentLivenessReader | None = None,
         parent=None,
     ) -> None:
+        """Build the view.
+
+        ``liveness_reader`` tells a deployed job apart from a live one. Without
+        it the view cannot know which model the line runs, so it shows no
+        liveness notice rather than guessing; production hosts pass one.
+        """
         super().__init__(parent)
         self.data_root = Path(data_root).expanduser().resolve()
+        self._liveness_reader = liveness_reader
         self.language = language
         self.initial_product = selected_product or ""
         self.initial_area = selected_area or ""
@@ -408,7 +487,7 @@ class ModelUpdateStatusDialog(QDialog):
                 )
             )
             title.setStyleSheet(
-                "QLabel { background: #243447; color: white; padding: 12px; "
+                f"QLabel {{ background: {theme.PRIMARY}; color: white; padding: 12px; "
                 "font-size: 13pt; font-weight: bold; }"
             )
             layout.addWidget(title)
@@ -468,7 +547,7 @@ class ModelUpdateStatusDialog(QDialog):
         details_row.setSpacing(10)
         self.details_label = QLabel()
         self.details_label.setWordWrap(True)
-        self.details_label.setStyleSheet("QLabel { background: #eef2f6; border: 1px solid #c8d1dc; padding: 8px; }")
+        self.details_label.setStyleSheet(f"QLabel {{ background: {theme.CANVAS}; border: 1px solid {theme.BORDER}; padding: 8px; }}")
         details_row.addWidget(self.details_label, 1)
         self.resume_button = QPushButton(
             self._text("繼續這筆補訓", "Continue this retraining job")
@@ -478,10 +557,10 @@ class ModelUpdateStatusDialog(QDialog):
         self.resume_button.setEnabled(False)
         self.resume_button.setStyleSheet(
             "QPushButton#resumeOperatorJobButton {"
-            "background:#237a3b;color:white;border:0;border-radius:6px;"
+            f"background:{theme.PRIMARY};color:white;border:0;border-radius:6px;"
             "padding:8px 18px;font-weight:bold;}"
             "QPushButton#resumeOperatorJobButton:disabled {"
-            "background:#aab2bd;color:#eef1f4;}"
+            f"background:{theme.DISABLED_FILL};color:{theme.DISABLED_TEXT};}}"
         )
         self.resume_button.clicked.connect(self._resume_selected_job)
         details_row.addWidget(self.resume_button)
@@ -497,9 +576,9 @@ class ModelUpdateStatusDialog(QDialog):
         )
         self.clear_record_button.setEnabled(False)
         self.clear_record_button.setStyleSheet(
-            "QPushButton { color:#a61b1b;background:#fff5f5;border:1px solid #d96c6c;"
+            f"QPushButton {{ color:{theme.NG.on_soft};background:{theme.NG.soft};border:1px solid {theme.NG.border};"
             "border-radius:4px;padding:6px 10px;font-weight:bold; }"
-            "QPushButton:disabled { color:#9aa0a6;background:#f3f4f6;border-color:#d1d5db; }"
+            f"QPushButton:disabled {{ color:{theme.DISABLED_TEXT};background:{theme.DISABLED_FILL};border-color:{theme.DISABLED_FILL}; }}"
         )
         self.clear_record_button.clicked.connect(self._clear_selected_record)
         self.cancel_button = QPushButton(
@@ -507,9 +586,9 @@ class ModelUpdateStatusDialog(QDialog):
         )
         self.cancel_button.setEnabled(False)
         self.cancel_button.setStyleSheet(
-            "QPushButton { color:#8a4b00;background:#fff7e6;border:1px solid #d6a756;"
+            f"QPushButton {{ color:{theme.WARN.on_soft};background:{theme.WARN.soft};border:1px solid {theme.WARN.fill};"
             "border-radius:4px;padding:6px 10px;font-weight:bold; }"
-            "QPushButton:disabled { color:#9aa0a6;background:#f3f4f6;border-color:#d1d5db; }"
+            f"QPushButton:disabled {{ color:{theme.DISABLED_TEXT};background:{theme.DISABLED_FILL};border-color:{theme.DISABLED_FILL}; }}"
         )
         self.cancel_button.clicked.connect(self._cancel_selected_job)
         footer.addWidget(self.clear_record_button)
@@ -531,7 +610,7 @@ class ModelUpdateStatusDialog(QDialog):
         panel.setObjectName("OperatorWorkflowPanel")
         panel.setStyleSheet(
             "QFrame#OperatorWorkflowPanel { background: #ffffff; "
-            "border: 1px solid #d9e2ec; border-radius: 8px; }"
+            f"border: 1px solid {theme.BORDER}; border-radius: 8px; }}"
         )
         panel_layout = QVBoxLayout(panel)
         panel_layout.setContentsMargins(18, 14, 18, 14)
@@ -540,11 +619,11 @@ class ModelUpdateStatusDialog(QDialog):
         header = QHBoxLayout()
         self.workflow_state_label = QLabel()
         self.workflow_state_label.setStyleSheet(
-            "color: #1f2933; font-size: 14px; font-weight: bold;"
+            f"color: {theme.TEXT}; font-size: 14px; font-weight: bold;"
         )
         self.workflow_target_label = QLabel()
         self.workflow_target_label.setStyleSheet(
-            "color: #245b8f; font-size: 12px; font-weight: bold;"
+            f"color: {theme.PRIMARY}; font-size: 12px; font-weight: bold;"
         )
         header.addWidget(self.workflow_state_label)
         header.addStretch()
@@ -571,12 +650,18 @@ class ModelUpdateStatusDialog(QDialog):
         # palette uses for filled buttons would leave 2.7:1 -- below WCAG AA --
         # for whichever part of the label the fill happens to cover.
         self.workflow_progress.setStyleSheet(
-            "QProgressBar { background: #eef2f6; border: 1px solid #d9e2ec; "
-            "border-radius: 5px; color: #1f2933; text-align: center; "
+            f"QProgressBar {{ background: {theme.CANVAS}; border: 1px solid {theme.BORDER}; "
+            f"border-radius: 5px; color: {theme.TEXT}; text-align: center; "
             "min-height: 18px; }"
-            "QProgressBar::chunk { background: #7bc47f; border-radius: 5px; }"
+            f"QProgressBar::chunk {{ background: {theme.OK.fill}; border-radius: 5px; }}"
         )
         panel_layout.addWidget(self.workflow_progress)
+
+        self.liveness_label = QLabel()
+        self.liveness_label.setObjectName("deploymentLivenessNotice")
+        self.liveness_label.setWordWrap(True)
+        self.liveness_label.setVisible(False)
+        panel_layout.addWidget(self.liveness_label)
         self._clear_workflow_panel()
         return panel
 
@@ -733,12 +818,14 @@ class ModelUpdateStatusDialog(QDialog):
                 (preferred_index // JOB_PAGE_SIZE) + 1
             ) * JOB_PAGE_SIZE
         rendered = visible[: self._render_limit]
+        latest_deployments = self._latest_deployment_ids()
         self.table.setRowCount(0)
         for job in rendered:
             row = self.table.rowCount()
             self.table.insertRow(row)
+            liveness = self._deployment_liveness_for(job, latest_deployments)
             values = [
-                self._state_label(job.state),
+                (self._liveness_state_label(liveness) if liveness else "") or self._state_label(job.state),
                 job.batch_version or self._text("舊任務（未命名）", "Legacy (unnamed)"),
                 job.product or "—",
                 job.area or "—",
@@ -750,7 +837,8 @@ class ModelUpdateStatusDialog(QDialog):
                 job.message or "—",
                 job.job_id,
             ]
-            color = QColor(STATE_COLORS.get(job.state, "#ffffff"))
+            awaiting = liveness is not None and liveness.liveness is DeploymentLiveness.AWAITING_RELEASE
+            color = QColor(AWAITING_RELEASE_ROW_COLOR if awaiting else STATE_COLORS.get(job.state, "#ffffff"))
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 item.setData(JOB_ROLE, job)
@@ -805,6 +893,7 @@ class ModelUpdateStatusDialog(QDialog):
             self.details_label.setText(self._text("尚無模型更新紀錄。", "No model update jobs."))
             return
         self._render_workflow(job)
+        self._render_deployment_liveness(job)
         can_resume = (
             job.state in RESUMABLE_JOB_STATES
             and job.job_id not in self._resume_requested_job_ids
@@ -1047,10 +1136,11 @@ class ModelUpdateStatusDialog(QDialog):
         self.workflow_state_label.setText(self._text("尚未選擇模型更新工作", "No model update selected"))
         self.workflow_target_label.setText("—")
         self.workflow_progress.setValue(0)
+        self.liveness_label.setVisible(False)
         for label in self.workflow_step_labels:
             label.setStyleSheet(
-                "background: #eef2f6; color: #6b7280; "
-                "border: 1px solid #d9e2ec; border-radius: 6px;"
+                f"background: {theme.CANVAS}; color: {theme.TEXT_MUTED}; "
+                f"border: 1px solid {theme.BORDER}; border-radius: 6px;"
             )
 
     def _render_workflow(self, job: ModelUpdateJob) -> None:
@@ -1068,30 +1158,121 @@ class ModelUpdateStatusDialog(QDialog):
         for index, label in enumerate(self.workflow_step_labels):
             if index < active_step or (is_success and index <= active_step):
                 style = (
-                    "background: #edf7ed; color: #237a3b; border: 1px solid #7bc47f; "
+                    f"background: {theme.OK.soft}; color: {theme.OK.on_soft}; border: 1px solid {theme.OK.border}; "
                     "border-radius: 6px; font-weight: 600;"
                 )
             elif index == active_step and is_failure:
                 style = (
-                    "background: #fbeae8; color: #b42318; border: 1px solid #d9534f; "
+                    f"background: {theme.NG.soft}; color: {theme.NG.on_soft}; border: 1px solid {theme.NG.border}; "
                     "border-radius: 6px; font-weight: 700;"
                 )
             elif index == active_step and is_cancelled:
                 style = (
-                    "background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; "
+                    f"background: {theme.CANVAS}; color: {theme.TEXT}; border: 1px solid {theme.BORDER}; "
                     "border-radius: 6px; font-weight: 700;"
                 )
             elif index == active_step and not is_success:
                 style = (
-                    "background: #eef6ff; color: #245b8f; border: 1px solid #c7ddf2; "
+                    f"background: {theme.PRIMARY_SOFT}; color: {theme.PRIMARY}; border: 1px solid {theme.AUX_BLUE}; "
                     "border-radius: 6px; font-weight: 700;"
                 )
             else:
                 style = (
-                    "background: #eef2f6; color: #6b7280; "
-                    "border: 1px solid #d9e2ec; border-radius: 6px;"
+                    f"background: {theme.CANVAS}; color: {theme.TEXT_MUTED}; "
+                    f"border: 1px solid {theme.BORDER}; border-radius: 6px;"
                 )
             label.setStyleSheet(style)
+
+    def _render_deployment_liveness(self, job: ModelUpdateJob) -> None:
+        """Say whether the line runs what this job deployed.
+
+        "Deployed" alone read as "live", but a scope with an active inspection
+        release keeps inspecting with the model that release pins until a new
+        release is activated. The notice names both versions so it stays true
+        however the station got there.
+        """
+        report = self._deployment_liveness_for(job, self._latest_deployment_ids())
+        if report is None:
+            self.liveness_label.setVisible(False)
+            return
+        state_label = self._liveness_state_label(report)
+        if state_label:
+            self.workflow_state_label.setText(state_label)
+        self.liveness_label.setText(self._liveness_notice(report))
+        self.liveness_label.setStyleSheet(
+            f"QLabel#deploymentLivenessNotice {{ {LIVENESS_NOTICE_STYLES[report.liveness]} }}"
+        )
+        self.liveness_label.setVisible(True)
+
+    def _deployment_liveness_for(
+        self, job: ModelUpdateJob, latest_deployments: frozenset[str]
+    ) -> DeploymentLivenessReport | None:
+        if self._liveness_reader is None or job.state != "deployed":
+            return None
+        if not job.deployed_weight_sha256:
+            # A job from before deploys named their weights: only the newest
+            # deploy for the target can be the one on disk.
+            if job.job_id not in latest_deployments:
+                return None
+            return self._liveness_reader.read(job.product, job.area)
+        report = self._liveness_reader.read(job.product, job.area)
+        deployed = report.deployed
+        if deployed is not None and deployed.weight_sha256 != job.deployed_weight_sha256:
+            # A later deploy or an engineering import replaced this job's
+            # weights on the station; its liveness is history.
+            return None
+        return report
+
+    def _latest_deployment_ids(self) -> frozenset[str]:
+        newest: dict[tuple[str, str], ModelUpdateJob] = {}
+        for job in self.jobs:
+            if job.state != "deployed":
+                continue
+            current = newest.get((job.product, job.area))
+            if current is None or _sort_timestamp(job.updated_at) > _sort_timestamp(current.updated_at):
+                newest[(job.product, job.area)] = job
+        return frozenset(job.job_id for job in newest.values())
+
+    def _liveness_state_label(self, report: DeploymentLivenessReport) -> str:
+        """Return the label that replaces "deployed", or "" to keep it."""
+        if report.liveness is DeploymentLiveness.AWAITING_RELEASE:
+            return self._text("已部署，尚未上線", "Deployed, not live yet")
+        if report.liveness is DeploymentLiveness.LIVE:
+            return self._text("部署完成，產線使用中", "Deployed and live")
+        return ""
+
+    def _liveness_notice(self, report: DeploymentLivenessReport) -> str:
+        deployed = report.deployed.version if report.deployed else "—"
+        pinned = report.pinned.version if report.pinned else "—"
+        release = report.release_display_version or "—"
+        if report.liveness is DeploymentLiveness.AWAITING_RELEASE:
+            return self._text(
+                f"站上已部署 yolo v{deployed}，但產線仍使用發版 {release}（yolo v{pinned}）。"
+                f"到「工程控制台 → 版本與上線」建立並啟用包含 v{deployed} 的發版後，產線才會切換。",
+                f"yolo v{deployed} is deployed on this station, but the line still runs release "
+                f"{release} (yolo v{pinned}). The line switches only after a release containing "
+                f"v{deployed} is created and activated in Engineering Console → Versions & Deployment.",
+            )
+        if report.liveness is DeploymentLiveness.LIVE:
+            return self._text(
+                f"產線正在使用 yolo v{deployed}（發版 {release}）。",
+                f"The line is running yolo v{deployed} (release {release}).",
+            )
+        if report.liveness is DeploymentLiveness.NO_ACTIVE_RELEASE:
+            return self._text(
+                f"這個產品沒有啟用中的發版，下一次檢測會直接載入站上部署的 yolo v{deployed}。",
+                f"No inspection release is active for this target, so the next inspection "
+                f"loads the deployed yolo v{deployed}.",
+            )
+        known_reason = (
+            UNKNOWN_LIVENESS_REASONS.get(report.unknown_cause) if report.unknown_cause else None
+        )
+        zh_reason, en_reason = known_reason or ("原因不明", "the reason is unknown")
+        return self._text(
+            f"無法確認產線是否已使用新模型：{zh_reason}。請到「工程控制台 → 版本與上線」確認產線目前的版本。",
+            f"Cannot confirm whether the line runs the new model: {en_reason}. Check the current "
+            f"version in Engineering Console → Versions & Deployment.",
+        )
 
     def _shutdown_refresh(self) -> None:
         self._closed = True
@@ -1192,6 +1373,11 @@ def _parse_datetime(value: Any) -> datetime | None:
 
 def _format_datetime(value: datetime | None) -> str:
     return value.astimezone().strftime("%Y-%m-%d %H:%M:%S") if value else "—"
+
+
+def _sort_timestamp(value: datetime | None) -> float:
+    """Order jobs by update time; a naive and an aware time still compare."""
+    return value.timestamp() if value else float("-inf")
 
 
 def operator_process_is_active(job: ModelUpdateJob) -> bool:

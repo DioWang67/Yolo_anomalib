@@ -27,6 +27,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.async_image_service import (
     IMAGE_STATUS_CORRUPT,
     IMAGE_STATUS_LOADED,
@@ -269,10 +270,12 @@ class ReviewThumbnailPanel(QWidget):
                         self.list_widget.iconSize(),
                     )
                 )
+                # Tinted, not saturated: pure Qt.green / Qt.red left the
+                # item's own text unreadable.
                 if model.status_group == "completed":
-                    item.setBackground(Qt.green)
+                    item.setBackground(QColor(theme.OK.soft))
                 elif model.status_group == "error":
-                    item.setBackground(Qt.red)
+                    item.setBackground(QColor(theme.NG.soft))
                 self.list_widget.addItem(item)
                 if first_item is None:
                     first_item = item
@@ -539,7 +542,9 @@ class ReviewImageViewer(QWidget):
         self.image_label = QLabel()
         self.image_label.setAlignment(Qt.AlignCenter)
         self.image_label.setMinimumSize(240, 180)
-        self.image_label.setStyleSheet("background:#202124;color:white;padding:12px;")
+        self.image_label.setStyleSheet(
+            f"background:{theme.IMAGE_BACKDROP};color:{theme.IMAGE_BACKDROP_TEXT};padding:12px;"
+        )
         self.scroll_area.setWidget(self.image_label)
         layout.addWidget(self.scroll_area, 1)
 

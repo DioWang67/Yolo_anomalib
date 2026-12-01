@@ -116,7 +116,7 @@ def test_gui_smoke(monkeypatch, tmp_path):
     )
     window.on_detection_complete(res)
 
-    assert window.info_panel.big_status_label.text() == "PASS"
+    assert window.info_panel.big_status_label.text() == "OK"
     assert window.start_btn.objectName() == "primaryAction"
     assert window.stop_btn.objectName() == "dangerAction"
     assert window.info_panel.log_group.isVisible() is False
@@ -127,7 +127,8 @@ def test_gui_smoke(monkeypatch, tmp_path):
     )
     app.processEvents()
     assert window.current_language == "zh"
-    assert window.start_btn.text() == "開始檢測"
+    # No camera here, so the start button is in image mode and picks images.
+    assert window.start_btn.text() == "選擇圖片並檢測"
     assert window.image_panel.windowTitle() == ""
     assert window.image_panel.title() == "影像檢視"
     assert window.menuBar().actions()[0].text() == "檔案"
@@ -151,7 +152,7 @@ def test_gui_smoke(monkeypatch, tmp_path):
     )
     app.processEvents()
     assert window.current_language == "en"
-    assert window.start_btn.text() == "Start Inspection"
+    assert window.start_btn.text() == "Choose images and inspect"
     assert window.menuBar().actions()[0].text() == "File"
     assert window.info_panel.result_widget._title.text() == "Result Details"
     assert "Field Decision" in window.info_panel.result_widget._result_text.toPlainText()

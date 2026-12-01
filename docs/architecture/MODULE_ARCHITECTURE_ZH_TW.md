@@ -46,15 +46,16 @@ graph TD
 |---|---|---|---|
 | **檢測核心** | `core/detection_system.py`、`core/services/model_manager.py`、`core/inference_engine.py`、`core/fusion_inference.py` | 載入設定與模型、取像、推論、判定、保存 | 本文以下各節 |
 | **工作區與站點資料** | `core/workspace.py`、`core/station_data.py`、`tools/migrate_station_data.py`、`tools/relocate_result_data.py` | 從 `workspace.yaml` 解析所有可變路徑 | 本文「工作區與站點資料路徑」 |
-| **檢測版本與模型版本** | `inspection_release_models/_store/_builder`、`inspection_component_catalog`、`model_version_registry`、`color_profile_store`；GUI 的 `inspection_version_workspace`、`inspection_release*_dialog`、`model_versions_dialog` | 把模型設定、顏色修訂、顏色模型綁成不可變、有 checksum 的組合；可原子啟用或回滾（FULL／LIMITED_TRIAL／RISK_ACCEPTED） | [模型版本指南](../model_lifecycle/MODEL_VERSION_GUIDE.md)、[發布與回滾 SOP](../operations/RELEASE_ROLLBACK_SOP.md) |
+| **檢測版本與模型版本** | `inspection_release_models/_store/_builder`、`inspection_component_catalog`、`model_version_registry`、`color_profile_store`；GUI 的 `inspection_version_workspace`、`inspection_release*_dialog` | 把模型設定、顏色修訂、顏色模型綁成不可變、有 checksum 的組合；可原子啟用或回滾（FULL／LIMITED_TRIAL／RISK_ACCEPTED） | [模型版本指南](../model_lifecycle/MODEL_VERSION_GUIDE.md)、[發布與回滾 SOP](../operations/RELEASE_ROLLBACK_SOP.md) |
 | **stats 顏色檢查** | `core/stats_color_checker.py`、`color_sampling.py`、`color_baseline_contract.py`（`stats-robust-v6`）、`services/color_checker.py`、`slot_roi.py`、`station_color_settings.py`、`color_override_loader.py`、`color_revision_contract.py`；基準重建在 `color_baseline_recalibration/_evidence` | 依版本化的顏色基準逐項判定顏色。runtime、驗收挑選、發布 Gate 共用同一條基準相容規則 | [顏色覆核與校正](../model_lifecycle/COLOR_REVIEW_CALIBRATION.md) |
 | **開線前顏色檢查／Golden 板** | `color_preflight*`、`golden_sample`、`golden_sample_preview`；GUI 的 `color_preflight_*`、`golden_sample_*`、`color_gamut_view` | 用實體參考板做班前 Lab 網格比對（`golden-lab-registered-v5`，比對前先做影像對位）。只讀，不會調整基準 | [Golden Sample 開線檢查](../operations/GOLDEN_SAMPLE_PREFLIGHT.md) |
-| **照明與曝光校正** | `auto_calibrator`、`calibration_session`、`light_controller`（序列埠 LED）；GUI 的 `calibration_*`、`auto_calibration_handler`、`light_handler` | 讓亮度回到記錄的目標值（LED 粗調、曝光細調）。曝光覆寫只在本次 session 有效，不寫回設定 | [相機診斷](../operations/CAMERA_RUNTIME_DIAGNOSTICS.md) |
+| **照明與曝光校正** | `auto_calibrator`、`calibration_session`、`light_controller`（序列埠 LED）；GUI 的 `calibration_*`、`auto_calibration_handler`、`light_handler`、`line_start_*` | 讓亮度回到記錄的目標值（LED 粗調、曝光細調）。由「開線校正」視窗以 Golden Sample 執行，不在相機就緒時自動跑。曝光覆寫只在本次 session 有效，不寫回設定 | [相機診斷](../operations/CAMERA_RUNTIME_DIAGNOSTICS.md) |
 | **自動觸發檢測** | `core/auto_trigger.py`、`app/gui/auto_inspection_controller.py`、`models/<p>/<a>/auto_trigger.yaml` | 依「有料、穩定」狀態機挑出最佳畫面，再呼叫 `detect()` | – |
 | **判定層** | `pipeline/finalize.py`、`decision_engine`、`cross_class_duplicate_filter`、`detection_sequence`、`missing_slot_checker`、`alignment`、`position_validator` | 用顏色修正後的訊號重算最終 PASS／FAIL；跨類別重複框過濾（`report_only`／`suppress`）；槽位與順序檢查 | [跨類別重複框 Pilot](../pilot/CROSS_CLASS_DUPLICATE_DETECTION_PROPOSAL.md) |
 | **檢測歷史資料庫與公司同步** | `inspection_database`、`inspection_repository`、`inspection_history`、`inspection_excel_report`、`inspection_maintenance`、`inspection_sync`；GUI 的 `inspection_history_page` | 把每筆結果 JSON 索引進 SQLite；備份與保存期限；離線優先的公司 API outbox | [資料庫](../data/INSPECTION_DATABASE.md)、[公司同步](../data/COMPANY_SERVER_SYNC.md) |
 | **複核與批次處理** | tools 的 `review_workflow/_routing/_classification/_action_planner`、`review_repair*`、`historical_cleanup`、`processing_*`、`dataset_preparation*`、`annotation_*`、`color_calibration_*`、`color_feedback`；GUI 的 `review_cases_dialog`、`review_workspace`、`processing_batch_dialog` 及其 view model | 操作員複核失敗案例 → 分流（補訓、補標、顏色）→ 可稽核、可回滾的批次處理 | [誤判 SOP](../operations/MISJUDGE_TRIAGE_SOP.md) |
 | **補訓工作區與交接** | tools 的 `retraining_workspaces`、`export_review_dataset`、`submission_history`、`operator_job_control`、`retraining_readiness`、`portable_training_package`；core 的 `retraining_options`、`training_batch_version`；GUI 的 `training_workspace_page`、`retraining_*`、`training_batch_dialog`、`model_update_status_dialog`、`training_launcher` | 建立版本化補訓批次、寫 handoff JSON 給 Yolo11_auto_train、啟動並監看訓練行程 | [訓練閉環](../../../Yolo11_auto_train/docs/SEAMLESS_WORKFLOW.md) |
+| **用挑選的圖片訓練新模型** | core 的 `new_model_job`、`model_class_names`；GUI 的 `new_model_page` | `new_model` 工作，資料放在 `new_models/<工作編號>/`：選圖、用 LabelImg 標註（`training_launcher.launch_labelimg`）、從基礎權重訓練；和補訓用同一份工作清單追蹤 | [工程維運手冊 §5.6](../manuals/ENGINEERING_MANUAL.md) |
 | **驗收 App** | `app/acceptance/{main,window,matrix_dialog,headless,color_revision_contract}.py`、`core/services/acceptance_*`、`model_acceptance.py` | 與產線等效的獨立驗收；YOLO × 顏色修訂矩陣；headless 部署 Gate（Yolo11_auto_train 的 deploy 會呼叫） | [模型組合驗收與發布](../model_lifecycle/MODEL_COMBINATION_ACCEPTANCE.md)，以及本文「驗收證據層」 |
 | **工程權限** | `engineering_settings_page`、`panels/control_panel.py` 的 PIN 守門、`model_config_dialog` + `model_config_editor` | PIN 保護的工程設定、補訓與版本操作 | [工程維運手冊](../manuals/ENGINEERING_MANUAL.md) |
 | **部署前置檢查** | `tools/system_check/`（獨立 exe）、`check_runtime_environment`、`production_readiness_check`、`production_preflight`、`core/runtime_preflight.py` | 判斷這台機器、這份設定能不能上產線 | [部署前置檢查工具](../../tools/system_check/README.md)、[上線檢查表](../operations/PRODUCTION_GO_LIVE_CHECKLIST.md) |
@@ -187,7 +188,8 @@ graph TD
 
 ### `app/gui/main_window.py`
 
-`DetectionSystemGUI` 是 `QMainWindow` 加上 5 個 mixin：Camera、Light、Calibration、AutoCalibration、ColorPreflight。
+`DetectionSystemGUI` 是 `QMainWindow` 加上 6 個 mixin：Camera、Light、Calibration、AutoCalibration、ColorPreflight、LineStart。
+LineStart（`line_start_handler`、`line_start_dialog`，純規則在 `line_start_state`）在相機就緒、檢測對象確定後跳出「開線校正」視窗，操作員確認已放好 Golden Sample 才校正光源；校正前擋住相機檢測，工程可用 PIN 略過。
 它以 `workspace_stack` 切換各頁，負責連接面板、控制器動作與畫面更新。它協調 UI 狀態，不應實作檢測邏輯。
 補訓、工程設定與版本操作都在 PIN 保護的工程頁之後。
 

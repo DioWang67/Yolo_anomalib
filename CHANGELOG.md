@@ -7,7 +7,74 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- 新模型 page in the engineering console: train a model from scratch on images
+  picked from disk, without opening the training project's own window. Pick an
+  existing product (its ordered classes are read from the deployed ONNX model)
+  or type a new one, add images, label them in LabelImg (opened through the
+  training launcher's new `--label`), and submit once at least 20 images are
+  labelled. The job is a `new_model` operator job kept under
+  `new_models/<job_id>/`, apart from the accumulated retraining data, and shows
+  up in 模型補訓 and the progress view like any other job. An existing product's
+  new model is accepted and put live from 模型補訓; a new product is selectable
+  after reloading models. The page reads job state through the shared job list,
+  so a worker that died reads as failed (with 重新開始訓練, which resumes the
+  checkpoint) rather than 訓練中 forever; keeps the worker's output in
+  `worker.log` beside the job; estimates the remaining time from this run's
+  epoch pace; and allows one new-model job at a time (`app/gui/new_model_page.py`,
+  `core/services/new_model_job.py`, `core/services/model_class_names.py`).
+- 開線校正: the light is no longer calibrated by itself at startup. On
+  2026-11-30 the exposure loop ran at camera-ready on whichever board was in
+  the fixture; a darker board set 25088 us and the normal board then failed on
+  Green. The loop drives the whole frame's mean luma, so it now runs only from
+  a 開線校正 window that opens once the camera is ready and the product is
+  settled: the operator confirms the product (and can change it there),
+  places its golden sample and presses 「已放好，開始校正」. Camera inspection
+  waits until the calibration lands; a failure keeps the window up with the
+  reason and returns to the configured exposure. A top-bar chip
+  (`已校正 HH:MM`) shows the state and reopens the window. An engineer can
+  bypass it with the PIN, which inspects on the configured exposure and keeps
+  the chip amber. Changing product or camera session asks again. Products
+  with no recorded target brightness are unaffected; saved-image inspection
+  is never held (`app/gui/line_start_*`).
+- The retraining progress view says whether a deployed retrain is actually
+  live. A target with an active inspection release keeps inspecting with the
+  model that release pins, so on Cable1/A a deploy that passed every gate
+  used to show "部署完成" while the line kept running the previous model. The
+  newest deployed job per target now reads 「已部署，尚未上線」 with both
+  versions and where to activate a release. It reads 「部署完成，產線使用中」
+  when the release pins the deployed weights. Weights are compared by
+  SHA-256 (`core/services/deployment_liveness.py`). When the station state
+  cannot be read, the view says it cannot confirm and never claims "live".
+
 ### Changed
+- Verifying with saved images no longer goes through the engineering console.
+  With no camera in use the start button reads 選擇圖片並檢測: it opens the
+  system file dialog (several images at once, last folder remembered for the
+  session) and inspects the first; each further press, or Space, inspects
+  the next (`檢測下一張（2 / 12）`). A strip above the button names the image
+  and steps back or forward with ◀ / ▶; images or a folder dropped on the
+  window are inspected the same way. The line-start chip is hidden then, as
+  saved images need no calibration (`app/gui/image_queue.py`,
+  `app/gui/panels/image_source_bar.py`).
+- The inspection screen is laid out for the operator. A top bar carries one
+  product selector (`Cable1 · A`), the release the line actually runs with a
+  badge when it is not fully approved (`風險接受`, `有限試跑`), the camera /
+  light / auto-trigger state, the clock, and the records and engineering
+  entries. The right column reads top to bottom: a verdict lamp in the line's
+  vocabulary (`OK` / `NG` / `系統異常`; records keep PASS / FAIL / ERROR), one
+  row per check with a ✓ / ✕ glyph and where it failed (for example
+  「位置 1、3 不符（應為 Red、Orange）」), the next action, the start button,
+  the auto-trigger switch and the shift counters. Language and model type
+  moved to Engineering → 設備與系統 → 一般設定. The screen fits a 1366x768
+  panel: the column tightens on short screens and long verdict lists scroll.
+- Colours and fonts come from the company CIS through one module
+  (`app/gui/theme.py`): SINBON Blue for the primary action; CIS green, red and
+  orange for OK, NG and warnings, each with a text colour that passes WCAG
+  contrast (white on the CIS green is 2.3:1, so OK uses dark text); Calibri
+  with Microsoft JhengHei. The theme is installed on the application, so
+  dialogs opened without a parent no longer fall back to 新細明體.
+
 - The ML stack moved together with the training project (2026-10): Python
   3.11, torch 2.13.0 / torchvision 0.28.0, lightning 2.6.6, anomalib 1.2.0 ->
   2.7.0, ultralytics 8.3.253, opencv-python and opencv-python-headless
@@ -104,6 +171,84 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The panel prints `Exp:` directly above `LR:` when the order fails, so what
   the board should hold and what it does hold read as two adjacent lines. `LR:`
   is no longer conditional on a colour check having run.
+
+- Engineering's 資料與補訓 tab becomes 模型補訓: one page that walks the newest
+  batch of the selected product through five steps (pick NG, label, train and
+  gates, accept the candidate release, go live), each showing the batch's real
+  state and, when stuck, why. After a deploy the line does not run yet, the
+  page creates a DRAFT release that swaps only the YOLO model and keeps every
+  other component of the active release
+  (`core/services/retrain_release_candidate.py`), once per weight hash and
+  only inside an engineering session. Step 3 lists the deploy gates from the
+  deployment manifest (`core/services/deployment_gates.py`); a failed gate
+  still shows only the training program's error text, because nothing else is
+  persisted. Step 5 activates the candidate through the store's policy and
+  compare-and-swap, refusing while inspection runs. The three places that
+  proposed `inspection-v1.0.N` now share one numbering function.
+
+- Every other window and dialog moved onto the CIS tokens: about 370 hard-coded
+  colours (206 distinct values) across 27 files now read from
+  `app/gui/theme.py`, so the engineering pages, review, retraining progress,
+  history and golden-sample dialogs share the inspection screen's colours and
+  Calibri/JhengHei type. The old green action buttons are SINBON Blue; green
+  stays for OK, including the review triage's "pass" button. Colours that
+  encode data keep their values: wire swatches, review-label hues, image-load
+  status markers, training-route categories, the DUP purple, image backdrops
+  and golden-sample overlays. `tests/test_gui_colour_tokens.py` fails on any
+  new literal colour outside the theme unless it is listed there with its
+  reason, and on Qt's full-saturation named colours (`Qt.red`, `Qt.green`...).
+- The model-acceptance window joins the theme. Launched on its own
+  (`start_model_acceptance.bat`) it now installs the CIS font and sheet, where
+  every label used to fall back to 新細明體; its combination-test button is the
+  primary action, the truth buttons carry the OK / NG colours, and its list
+  and tables use the theme's OK / NG / warning text instead of `Qt.red` and
+  `Qt.darkGreen`. Image panes in review, acceptance and the calibration
+  preview share one dark backdrop token (`IMAGE_BACKDROP`); the review list's
+  pure green / red row fills became the soft OK / NG tints.
+- The inspection records page reads OK / NG like the inspection screen; both
+  FAIL flavours read NG, and the yield line reads OK / (OK + NG). Records and
+  the Excel export keep PASS / FAIL / ERROR.
+
+- The retraining views judge a deployed job by the weights it recorded (the
+  training side now writes them into `status.json`) instead of assuming the
+  newest deployed job is the one on the station. A job whose weights were
+  later replaced stops reading 「已部署，尚未上線」, and the 模型補訓 page
+  says its deploy was superseded instead of building a candidate for it.
+  Jobs from before the record keep the newest-job rule.
+- 檢視 → 重新載入模型 logs what the next inspection will actually load: the
+  active release's version, or config.yaml when there is none. It used to
+  say "the deployed files" even where a release pins another config.
+
+- The engineering console is laid out as pages, not a tab strip: a fixed
+  side navigation (版本與上線, 模型補訓, 設備與系統, and a new 一般與安全
+  page for language, model type and PIN) replaces the tabs, whose bar
+  shifted whenever a page grew a preview. The calibration live preview moved
+  from above every page into the auto-trigger calibration it serves; action
+  buttons no longer stretch across the page; the red full-width 鎖定工程師模式
+  is hidden because the header's 返回檢測並鎖定 does the same. The version
+  table shows a short source name with the full path as a tooltip, and the
+  header title is bold again (the stylesheet's bold never reached the
+  JhengHei fallback). Info chips and banners use the primary blue; green
+  stays for OK.
+
+### Removed
+- `ModelVersionsDialog` (`app/gui/model_versions_dialog.py`) and its
+  launcher. Nothing opened it since 模型與顏色版本 moved to the component
+  inventory, and its version switch rewrote config.yaml directly, around the
+  inspection-release path.
+
+### Fixed
+- The acceptance window's model-result pane showed white instead of the
+  image backdrop whenever it held a message rather than a picture: with a
+  `StyledPanel` frame Qt left the stylesheet background unpainted. The border
+  now comes from the stylesheet.
+- A refused Auto Mode start (no camera, no system, controller refused) or a
+  camera loss during Auto Mode unchecked the box with signals blocked, which
+  skipped the unlock of the product, area and model selectors. The operator
+  could not change product until toggling Auto Mode on and off again.
+- The window's minimum height followed the tallest page (inspection records,
+  about 730 px) even on the inspection screen, so on a 1366x768 panel the
+  status bar sat below the bottom of the screen.
 
 ### Added
 - `annotate_info_panel` (global config, default `true`) and a matching

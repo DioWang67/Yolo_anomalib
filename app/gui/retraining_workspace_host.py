@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.hover_help import HoverHelpBadge
 from core.station_data import resolve_inference_path_contract
 from tools.retraining_workspaces import (
@@ -135,18 +136,18 @@ class RetrainingWorkspaceHost(QWidget):
         super().__init__(parent)
         self.setObjectName("RetrainingWorkspaceHost")
         self.setStyleSheet(
-            "QWidget#RetrainingWorkspaceHost { background:#f3f6fa; }"
+            f"QWidget#RetrainingWorkspaceHost {{ background:{theme.CANVAS}; }}"
             "QWidget#RetrainingWorkspaceHost {"
-            "font-family:'Segoe UI','Microsoft JhengHei';font-size:10pt;}"
+            f"font-family:{theme.font_family_css()};font-size:10pt;}}"
             "QFrame#retrainingTargetSelector {"
-            "background:white;border:1px solid #dce3ec;border-radius:9px;}"
+            f"background:white;border:1px solid {theme.BORDER};border-radius:9px;}}"
             "QFrame#retrainingTargetSelector QComboBox {"
-            "background:#f8fafc;border:1px solid #c7d1dc;border-radius:6px;"
+            f"background:{theme.CANVAS};border:1px solid {theme.BORDER};border-radius:6px;"
             "padding:5px 10px;min-height:24px;}"
             "QPushButton#workspaceBackButton {"
-            "background:transparent;color:#34506b;border:0;padding:7px 10px;"
+            f"background:transparent;color:{theme.TEXT};border:0;padding:7px 10px;"
             "font-weight:600;}"
-            "QPushButton#workspaceBackButton:hover {background:#edf3f8;border-radius:6px;}"
+            f"QPushButton#workspaceBackButton:hover {{background:{theme.PRIMARY_SOFT};border-radius:6px;}}"
         )
         self.result_root = Path(result_root)
         self.manifest_path = Path(manifest_path)
@@ -226,13 +227,13 @@ class RetrainingWorkspaceHost(QWidget):
         layout.addWidget(back_button)
         divider = QFrame(panel)
         divider.setFrameShape(QFrame.VLine)
-        divider.setStyleSheet("color:#dce3ec;")
+        divider.setStyleSheet(f"color:{theme.BORDER};")
         layout.addWidget(divider)
         title = QLabel(
             "補訓資料" if self.language.lower().startswith("zh") else "Retraining data"
         )
         title.setStyleSheet(
-            "font-size:12pt;font-weight:600;color:#1f3347;padding:0 6px;border:0;"
+            f"font-size:12pt;font-weight:600;color:{theme.TEXT};padding:0 6px;border:0;"
         )
         layout.addWidget(title)
         layout.addWidget(
@@ -521,8 +522,8 @@ class RetrainingWorkspaceHost(QWidget):
         self.status_label.setAlignment(Qt.AlignCenter)
         self.status_label.setWordWrap(True)
         self.status_label.setStyleSheet(
-            "font-size:14pt;color:#334e68;background:#eef5fb;"
-            "border:1px solid #b8d0e5;border-radius:8px;padding:24px;"
+            f"font-size:14pt;color:{theme.TEXT};background:{theme.PRIMARY_SOFT};"
+            f"border:1px solid {theme.BORDER};border-radius:8px;padding:24px;"
         )
         layout.addWidget(self.status_label)
         self.retry_button = QPushButton(

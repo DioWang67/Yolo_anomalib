@@ -295,7 +295,7 @@ def test_history_page_shows_target_summary_and_status_details(
     assert page.table.rowCount() == 1
     assert page.table.item(0, 1).text() == "NG"
     assert page.table.item(0, 0).data(Qt.UserRole) == 0
-    assert "表格狀態：NG / 檢測失敗" in page.summary_scope_label.text()
+    assert "表格狀態：NG" in page.summary_scope_label.text()
 
 
 def test_history_preview_click_opens_saved_image(

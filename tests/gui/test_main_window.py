@@ -662,7 +662,7 @@ def test_engineering_equipment_tab_exposes_visible_live_preview(gui, monkeypatch
     assert preview.isHidden() is False
     assert preview.isVisibleTo(gui.engineering_settings_page) is False
 
-    gui.control_panel.engineering_tabs.setCurrentIndex(2)
+    gui.control_panel.engineering_tabs.setCurrentWidget(gui.control_panel.equipment_workspace)
 
     assert preview.isVisibleTo(gui.engineering_settings_page) is True
 
@@ -846,14 +846,16 @@ def test_close_waits_for_auto_work_to_finish(
     qtbot.waitUntil(lambda: close_requests == ["close"], timeout=1000)
 
 
-def test_every_way_the_station_can_change_asks_for_a_recalibration(gui, monkeypatch):
+def test_every_way_the_station_can_change_reaches_the_line_start(gui, monkeypatch):
     """Camera-ready and station switch are the two triggers, and they race.
 
     The camera can open before the model list has loaded and vice versa, so
-    both ask and the guards decide; nothing sequences them.
+    both report and the line start decides what no longer holds; nothing
+    sequences them. Neither calibrates any more: that waits for an operator
+    to say the golden sample is in the fixture.
     """
     asked = []
-    monkeypatch.setattr(gui, "_maybe_autocalibrate", lambda reason="": asked.append(reason))
+    monkeypatch.setattr(gui, "_station_context_changed", lambda reason="": asked.append(reason))
     # camera_success=True ticks 使用相機, and its handler either reaches the
     # MVS SDK (camera attached) or opens a modal warning (none attached, which
     # access-violates on the offscreen windows-latest runner). The trigger
@@ -1371,7 +1373,7 @@ def test_storage_success_reports_saved_without_touching_the_verdict(gui):
     task = _pipeline_task("save-ok", status="PASS")
     gui.on_pipeline_result(task)
 
-    assert gui.big_status_label.text() == "PASS"
+    assert gui.big_status_label.status == "PASS"
     assert gui.info_panel.storage_status_label.state == "pending"
 
     task.result["save_result"] = dict(_SAVE_OK)
@@ -1379,21 +1381,21 @@ def test_storage_success_reports_saved_without_touching_the_verdict(gui):
     gui.on_pipeline_storage_completed(task)
 
     assert gui.info_panel.storage_status_label.state == "saved"
-    assert gui.big_status_label.text() == "PASS"
+    assert gui.big_status_label.status == "PASS"
 
 
 def test_storage_failure_keeps_a_pass_verdict_and_flags_the_write(gui):
     """PASS + save FAILED must read as both, never as ERROR."""
     task = _pipeline_task("save-fail-pass", status="PASS")
     gui.on_pipeline_result(task)
-    assert gui.big_status_label.text() == "PASS"
+    assert gui.big_status_label.status == "PASS"
 
     # SaveResultsStep rewrites the task status after finalization.
     task.result["status"] = "ERROR"
     task.result["save_result"] = dict(_SAVE_FAILED)
     gui.on_pipeline_storage_completed(task)
 
-    assert gui.big_status_label.text() == "PASS", "verdict must survive a failed write"
+    assert gui.big_status_label.status == "PASS", "verdict must survive a failed write"
     assert gui.info_panel.storage_status_label.state == "failed"
     assert not gui.info_panel.storage_status_label.isHidden()
     assert tr(gui.current_language, "storage_state_failed") in (
@@ -1408,13 +1410,13 @@ def test_storage_failure_keeps_an_ng_verdict(gui):
     """NG + save FAILED must stay NG, not degrade to ERROR."""
     task = _pipeline_task("save-fail-ng", status="DETECTION_FAIL")
     gui.on_pipeline_result(task)
-    assert gui.big_status_label.text() == "DETECTION FAIL"
+    assert gui.big_status_label.status == "DETECTION_FAIL"
 
     task.result["status"] = "ERROR"
     task.result["save_result"] = dict(_SAVE_FAILED)
     gui.on_pipeline_storage_completed(task)
 
-    assert gui.big_status_label.text() == "DETECTION FAIL"
+    assert gui.big_status_label.status == "DETECTION_FAIL"
     assert gui.info_panel.storage_status_label.state == "failed"
 
 
@@ -1431,7 +1433,7 @@ def test_storage_failure_warning_does_not_leak_into_the_next_inspection(gui):
     gui.on_pipeline_result(next_task)
 
     assert gui.info_panel.storage_status_label.state == "pending"
-    assert gui.big_status_label.text() == "PASS"
+    assert gui.big_status_label.status == "PASS"
 
 
 def test_late_storage_callback_cannot_stamp_an_older_board(gui):
@@ -1446,7 +1448,7 @@ def test_late_storage_callback_cannot_stamp_an_older_board(gui):
     gui.on_pipeline_storage_completed(board_a)
 
     assert gui.info_panel.storage_status_label.state == "pending"
-    assert gui.big_status_label.text() == "PASS"
+    assert gui.big_status_label.status == "PASS"
 
 
 def test_storage_callback_never_replays_the_verdict(gui, monkeypatch):

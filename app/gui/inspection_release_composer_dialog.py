@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from core.services.model_version_registry import ModelVersionRecord
 from tools.color_configuration_revisions import ColorConfigurationRevision
 
@@ -82,7 +83,7 @@ class InspectionReleaseComposerDialog(QDialog):
             "也不會立即套用。"
         )
         warning.setWordWrap(True)
-        warning.setStyleSheet("color: #9a5b00;")
+        warning.setStyleSheet(f"color: {theme.WARN.on_soft};")
         layout.addWidget(warning)
 
         buttons = QDialogButtonBox(

@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.i18n import normalize_language, tr
 from app.gui.widgets import ImageViewer
 
@@ -44,34 +45,42 @@ class EngineeringSettingsPage(QWidget):
 
         self.setStyleSheet(
             "QWidget#EngineeringSettingsPage {"
-            "background:#f3f6fa;"
-            "font-family:'Segoe UI','Microsoft JhengHei';font-size:10pt;}"
+            f"background:{theme.CANVAS};"
+            f"font-family:{theme.font_family_css()};font-size:10pt;}}"
             "QFrame#engineeringPageHeader {"
-            "background:white;border:1px solid #dce3ec;border-radius:9px;}"
+            f"background:white;border:1px solid {theme.BORDER};border-radius:9px;}}"
             "QPushButton#engineeringBackButton {"
-            "background:transparent;color:#34506b;border:0;padding:8px 12px;"
+            f"background:transparent;color:{theme.TEXT};border:0;padding:8px 12px;"
             "font-weight:600;}"
             "QPushButton#engineeringBackButton:hover {"
-            "background:#edf3f8;border-radius:6px;}"
+            f"background:{theme.PRIMARY_SOFT};border-radius:6px;}}"
             "QFrame#engineeringPreviewCard {"
-            "background:white;border:1px solid #dce3ec;border-radius:9px;}"
+            f"background:{theme.CANVAS};border:1px solid {theme.BORDER};border-radius:8px;}}"
+            "QFrame#engineeringNav {"
+            f"background:white;border:1px solid {theme.BORDER};border-radius:9px;}}"
+            "QPushButton#engineeringNavItem {"
+            f"background:transparent;color:{theme.TEXT};border:0;border-left:3px solid transparent;"
+            "border-radius:0;padding:10px 14px;text-align:left;font-weight:600;}"
+            "QPushButton#engineeringNavItem:hover {"
+            f"background:{theme.CANVAS};}}"
+            "QPushButton#engineeringNavItem:checked {"
+            f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};border-left:3px solid {theme.PRIMARY};}}"
         )
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 14)
         layout.setSpacing(12)
         layout.addWidget(self._build_header())
+        # Built here, shown by the calibration it serves: the main window
+        # installs it in the equipment page (ControlPanel.install_calibration_preview).
         self.preview_card = self._build_preview_card()
-        layout.addWidget(self.preview_card)
-        layout.addWidget(self.engineering_controls, 1)
+        body = QHBoxLayout()
+        body.setSpacing(12)
+        self.nav = self._build_nav()
+        body.addWidget(self.nav)
+        body.addWidget(self.engineering_controls, 1)
+        layout.addLayout(body, 1)
         self.set_language(self._language)
-        if self.workspace_tabs is not None:
-            self.workspace_tabs.currentChanged.connect(
-                self._sync_preview_visibility
-            )
-            self._sync_preview_visibility(
-                self.workspace_tabs.currentIndex()
-            )
 
     def _build_header(self) -> QFrame:
         header = QFrame(self)
@@ -87,28 +96,30 @@ class EngineeringSettingsPage(QWidget):
 
         divider = QFrame(header)
         divider.setFrameShape(QFrame.VLine)
-        divider.setStyleSheet("color:#dce3ec;")
+        divider.setStyleSheet(f"color:{theme.BORDER};")
         layout.addWidget(divider)
 
         title_column = QVBoxLayout()
         title_column.setSpacing(2)
         self.title_label = QLabel(header)
-        self.title_label.setStyleSheet(
-            "font-size:15pt;font-weight:700;color:#1f3347;border:0;"
-        )
+        # A QFont, not font-weight in the sheet: the sheet's bold did not
+        # reach the JhengHei fallback, so the title rendered regular.
+        self.title_label.setFont(theme.ui_font(15, bold=True))
+        self.title_label.setStyleSheet(f"color:{theme.TEXT};border:0;")
         title_column.addWidget(self.title_label)
         self.hint_label = QLabel(header)
         self.hint_label.setWordWrap(True)
         self.hint_label.setStyleSheet(
-            "color:#5b6b7c;font-size:9pt;border:0;"
+            f"color:{theme.TEXT_MUTED};font-size:9pt;border:0;"
         )
         title_column.addWidget(self.hint_label)
         layout.addLayout(title_column, 1)
 
         self.scope_badge = QLabel(header)
         self.scope_badge.setAlignment(Qt.AlignCenter)
+        # Information, not a verdict: green is kept for OK.
         self.scope_badge.setStyleSheet(
-            "background:#edf6ed;color:#246b36;border:1px solid #bad8bf;"
+            f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};border:1px solid {theme.AUX_BLUE};"
             "border-radius:11px;padding:4px 10px;font-weight:600;"
         )
         layout.addWidget(self.scope_badge)
@@ -116,7 +127,7 @@ class EngineeringSettingsPage(QWidget):
         self.security_badge = QLabel(header)
         self.security_badge.setAlignment(Qt.AlignCenter)
         self.security_badge.setStyleSheet(
-            "background:#eaf3ff;color:#245b8f;border:1px solid #b8d4ef;"
+            f"background:{theme.CANVAS};color:{theme.NEUTRAL.on_soft};border:1px solid {theme.BORDER};"
             "border-radius:11px;padding:4px 10px;font-weight:600;"
         )
         layout.addWidget(self.security_badge)
@@ -132,21 +143,20 @@ class EngineeringSettingsPage(QWidget):
         context_column = QVBoxLayout()
         context_column.setSpacing(6)
         self.preview_title_label = QLabel(card)
-        self.preview_title_label.setStyleSheet(
-            "font-size:12pt;font-weight:700;color:#1f3347;border:0;"
-        )
+        self.preview_title_label.setFont(theme.ui_font(11, bold=True))
+        self.preview_title_label.setStyleSheet(f"color:{theme.TEXT};border:0;")
         context_column.addWidget(self.preview_title_label)
 
         self.preview_hint_label = QLabel(card)
         self.preview_hint_label.setWordWrap(True)
         self.preview_hint_label.setStyleSheet(
-            "color:#5b6b7c;font-size:9pt;border:0;"
+            f"color:{theme.TEXT_MUTED};font-size:9pt;border:0;"
         )
         context_column.addWidget(self.preview_hint_label)
 
         self.preview_target_label = QLabel(card)
         self.preview_target_label.setStyleSheet(
-            "background:#edf6ed;color:#246b36;border:1px solid #bad8bf;"
+            f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};border:1px solid {theme.AUX_BLUE};"
             "border-radius:9px;padding:4px 9px;font-weight:600;"
         )
         context_column.addWidget(self.preview_target_label, 0, Qt.AlignLeft)
@@ -159,6 +169,45 @@ class EngineeringSettingsPage(QWidget):
         self.preview_viewer.setMaximumSize(420, 230)
         layout.addWidget(self.preview_viewer, 2)
         return card
+
+    def _build_nav(self) -> QFrame:
+        """A fixed list of the pages, in place of the tab strip.
+
+        The tab bar shifted whenever a page grew a preview, and four tabs of
+        different widths read as a toolbar rather than the page's sections.
+        The QTabWidget stays as the model so every existing caller of
+        ``engineering_tabs`` keeps working; only its bar is hidden.
+        """
+        nav = QFrame(self)
+        nav.setObjectName("engineeringNav")
+        nav.setFixedWidth(190)
+        nav_layout = QVBoxLayout(nav)
+        nav_layout.setContentsMargins(0, 10, 0, 10)
+        nav_layout.setSpacing(2)
+        self.nav_buttons: list[QPushButton] = []
+        tabs = self.workspace_tabs
+        if tabs is None:
+            nav.hide()
+            return nav
+        tabs.tabBar().hide()
+        tabs.setDocumentMode(True)
+        for index in range(tabs.count()):
+            button = QPushButton(tabs.tabText(index), nav)
+            button.setObjectName("engineeringNavItem")
+            button.setCheckable(True)
+            button.setCursor(Qt.PointingHandCursor)
+            button.clicked.connect(lambda _checked=False, i=index: tabs.setCurrentIndex(i))
+            nav_layout.addWidget(button)
+            self.nav_buttons.append(button)
+        nav_layout.addStretch(1)
+        tabs.currentChanged.connect(self._sync_nav)
+        self._sync_nav(tabs.currentIndex())
+        return nav
+
+    @pyqtSlot(int)
+    def _sync_nav(self, index: int) -> None:
+        for position, button in enumerate(self.nav_buttons):
+            button.setChecked(position == index)
 
     @pyqtSlot(object)
     def update_preview(self, image: object) -> None:
@@ -207,14 +256,12 @@ class EngineeringSettingsPage(QWidget):
         self.preview_target_label.setText(text)
         self.scope_badge.setText(text)
 
-    @pyqtSlot(int)
-    def _sync_preview_visibility(self, tab_index: int) -> None:
-        """Show the live preview only inside the equipment workspace."""
-        self.preview_card.setVisible(tab_index == 2)
-
     def set_language(self, language: str) -> None:
         """Update page chrome while preserving all engineering control state."""
         self._language = normalize_language(language)
+        if self.workspace_tabs is not None:
+            for index, button in enumerate(getattr(self, "nav_buttons", [])):
+                button.setText(self.workspace_tabs.tabText(index))
         self.back_button.setText(tr(self._language, "back_to_inspection"))
         self.title_label.setText(tr(self._language, "engineer_page_title"))
         self.hint_label.setText(tr(self._language, "engineer_page_hint"))

@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
     QDialogButtonBox,
     QGridLayout,
     QGroupBox,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
@@ -30,7 +31,9 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.i18n import LANGUAGE_LABELS, normalize_language, tr
+from app.gui.widgets import ToggleSwitch
 
 DEFAULT_PRESETS: dict[str, tuple[str, str, str]] = {
     "Select preset": ("", "", ""),
@@ -460,7 +463,7 @@ class _PinDialog(QDialog):
         layout.addWidget(self._pin_edit)
 
         self._error_label = QLabel("")
-        self._error_label.setStyleSheet("color: #b42318; font-size: 9pt;")
+        self._error_label.setStyleSheet(f"color: {theme.NG.on_soft}; font-size: 9pt;")
         layout.addWidget(self._error_label)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -518,7 +521,7 @@ class _ChangePinDialog(QDialog):
         layout.addWidget(self._confirm)
 
         self._msg = QLabel("")
-        self._msg.setStyleSheet("color: #b42318; font-size: 9pt;")
+        self._msg.setStyleSheet(f"color: {theme.NG.on_soft}; font-size: 9pt;")
         self._msg.setWordWrap(True)
         layout.addWidget(self._msg)
 
@@ -995,16 +998,22 @@ class ControlPanel(QGroupBox):
         self.set_language(self._language)
 
     def _build_operator_section(self, layout: QVBoxLayout) -> None:
-        """Widgets always visible to the operator."""
+        """Create the operator controls; the main window lays them out.
 
-        # Language
+        Since the station-screen redesign this panel is no longer shown on the
+        inspection screen. The start button and auto switch move into the
+        verdict column, the two navigation buttons into the top bar, and the
+        product/area/preset combos stay here hidden as the model behind the
+        top bar's single product selector. Language and model type, which an
+        operator rarely changes, live in the engineering page's general group.
+        """
+
+        # Language (placed in the engineering page by _build_engineer_panel)
         self.language_label = QLabel()
         self.language_combo = QComboBox()
         for code, label in LANGUAGE_LABELS.items():
             self.language_combo.addItem(label, code)
         self.language_combo.currentIndexChanged.connect(self._on_language_selected)
-        layout.addWidget(self.language_label)
-        layout.addWidget(self.language_combo)
 
         # Product / Area / Model selection
         self.model_group = QGroupBox("Product")
@@ -1037,17 +1046,16 @@ class ControlPanel(QGroupBox):
         model_layout.addWidget(self.area_label)
         model_layout.addWidget(self.area_combo)
 
+        # Model type (placed in the engineering page by _build_engineer_panel)
         self.inference_combo = QComboBox()
         self.inference_combo.currentTextChanged.connect(self.inference_type_changed.emit)
         self.model_label = QLabel()
-        model_layout.addWidget(self.model_label)
-        model_layout.addWidget(self.inference_combo)
 
         self.model_group.setLayout(model_layout)
         layout.addWidget(self.model_group)
 
         # Auto Mode
-        self.auto_mode_chk = QCheckBox("Auto Mode")
+        self.auto_mode_chk = ToggleSwitch("Auto Mode")
         self.auto_mode_chk.setToolTip(
             "Automatically detect and inspect when product is stable in ROI.\n"
             "Requires camera. Button-triggered inspection is disabled while active."
@@ -1057,7 +1065,7 @@ class ControlPanel(QGroupBox):
 
         self.auto_mode_status_label = QLabel("")
         self.auto_mode_status_label.setStyleSheet(
-            "color: #0369a1; font-size: 9pt; padding: 2px 4px;"
+            f"color: {theme.PRIMARY}; font-size: 9pt; padding: 2px 4px;"
         )
         self.auto_mode_status_label.setWordWrap(True)
         layout.addWidget(self.auto_mode_status_label)
@@ -1101,10 +1109,16 @@ class ControlPanel(QGroupBox):
         self.engineering_tabs = QTabWidget()
         self.version_workspace = QWidget()
         self.improvement_workspace = QWidget()
+        self.new_model_workspace = QWidget()
         self.equipment_workspace = QWidget()
+        self.system_workspace = QWidget()
         self.engineering_tabs.addTab(self.version_workspace, "版本與上線")
-        self.engineering_tabs.addTab(self.improvement_workspace, "資料與補訓")
+        self.engineering_tabs.addTab(self.improvement_workspace, "模型補訓")
+        # Beside retraining: the other way to get a model, from scratch.
+        self.engineering_tabs.addTab(self.new_model_workspace, "新模型")
         self.engineering_tabs.addTab(self.equipment_workspace, "設備與系統")
+        # Language, model type and PIN: set once, so off the equipment page.
+        self.engineering_tabs.addTab(self.system_workspace, "一般與安全")
         root_layout.addWidget(self.engineering_tabs)
 
         self.version_layout = QVBoxLayout(self.version_workspace)
@@ -1113,6 +1127,9 @@ class ControlPanel(QGroupBox):
         improvement_layout = QVBoxLayout(self.improvement_workspace)
         improvement_layout.setContentsMargins(14, 14, 14, 14)
         improvement_layout.setSpacing(12)
+        self.improvement_layout = improvement_layout
+        self.new_model_layout = QVBoxLayout(self.new_model_workspace)
+        self.new_model_layout.setContentsMargins(14, 14, 14, 14)
         equipment_layout = QGridLayout(self.equipment_workspace)
         equipment_layout.setContentsMargins(14, 14, 14, 14)
         equipment_layout.setHorizontalSpacing(16)
@@ -1133,19 +1150,17 @@ class ControlPanel(QGroupBox):
         self.reconnect_camera_btn = QPushButton("Reconnect")
         self.reconnect_camera_btn.setObjectName("secondaryAction")
         self.reconnect_camera_btn.clicked.connect(self.reconnect_camera_requested.emit)
-        cam_layout.addWidget(self.reconnect_camera_btn)
 
         self.disconnect_camera_btn = QPushButton("Disconnect")
         self.disconnect_camera_btn.setObjectName("secondaryAction")
         self.disconnect_camera_btn.clicked.connect(self.disconnect_camera_requested.emit)
-        cam_layout.addWidget(self.disconnect_camera_btn)
 
         self.pick_image_btn = QPushButton("Choose Image...")
         self.pick_image_btn.setObjectName("secondaryAction")
         self.pick_image_btn.clicked.connect(self.pick_image_requested.emit)
 
         self.image_path_label = QLabel("No image selected")
-        self.image_path_label.setStyleSheet("color: #6b7280; font-size: 9pt;")
+        self.image_path_label.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 9pt;")
         self.image_path_label.setWordWrap(True)
 
         # Ghost widget: referenced externally but not shown (pick_image_btn already replaces selection)
@@ -1155,7 +1170,12 @@ class ControlPanel(QGroupBox):
         self.clear_image_btn.clicked.connect(self.clear_image_requested.emit)
         self.clear_image_btn.hide()
 
-        cam_layout.addWidget(self.pick_image_btn)
+        camera_buttons = QHBoxLayout()
+        camera_buttons.setSpacing(8)
+        for button in (self.reconnect_camera_btn, self.disconnect_camera_btn, self.pick_image_btn):
+            camera_buttons.addWidget(button)
+        camera_buttons.addStretch(1)
+        cam_layout.addLayout(camera_buttons)
         cam_layout.addWidget(self.image_path_label)
         camera_group.setLayout(cam_layout)
         equipment_layout.addWidget(camera_group, 0, 0)
@@ -1172,7 +1192,7 @@ class ControlPanel(QGroupBox):
         )
         self.version_workflow_label.setWordWrap(True)
         self.version_workflow_label.setStyleSheet(
-            "background:#eef6ff;color:#245b8f;border:1px solid #c7ddf2;"
+            f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};border:1px solid {theme.AUX_BLUE};"
             "border-radius:6px;padding:10px;font-weight:600;"
         )
         debug_layout.addWidget(self.version_workflow_label)
@@ -1180,7 +1200,7 @@ class ControlPanel(QGroupBox):
         self.current_combination_label = QLabel("目前正式組合：—")
         self.current_combination_label.setWordWrap(True)
         self.current_combination_label.setStyleSheet(
-            "background:#edf6ed;color:#246b36;border:1px solid #bad8bf;"
+            f"background:{theme.OK.soft};color:{theme.OK.on_soft};border:1px solid {theme.OK.border};"
             "border-radius:6px;padding:10px;font-weight:600;"
         )
         debug_layout.addWidget(self.current_combination_label)
@@ -1218,7 +1238,7 @@ class ControlPanel(QGroupBox):
 
         self.output_path_label = QLabel("Output: --")
         self.output_path_label.setStyleSheet(
-            "color: #6b7280; font-size: 8pt; padding: 2px 4px;"
+            f"color: {theme.TEXT_MUTED}; font-size: 8pt; padding: 2px 4px;"
         )
         self.output_path_label.setWordWrap(True)
         self.output_path_label.setToolTip("Current result output directory")
@@ -1250,7 +1270,7 @@ class ControlPanel(QGroupBox):
         self.show_processed_tab_chk.toggled.connect(self.show_processed_tab_toggled.emit)
         display_layout.addWidget(self.show_processed_tab_chk)
         self.display_group.setLayout(display_layout)
-        equipment_layout.addWidget(self.display_group, 0, 1)
+        equipment_layout.addWidget(self.display_group, 1, 0)
 
         # Model retraining
         self.retraining_group = QGroupBox("Model Retraining")
@@ -1262,7 +1282,7 @@ class ControlPanel(QGroupBox):
         )
         self.improvement_workflow_label.setWordWrap(True)
         self.improvement_workflow_label.setStyleSheet(
-            "background:#fff7e8;color:#8a5a00;border:1px solid #ead3a3;"
+            f"background:{theme.WARN.soft};color:{theme.WARN.on_soft};border:1px solid {theme.WARN.border};"
             "border-radius:6px;padding:10px;font-weight:600;"
         )
         retraining_layout.addWidget(self.improvement_workflow_label)
@@ -1304,46 +1324,56 @@ class ControlPanel(QGroupBox):
         calib_layout.setSpacing(6)
 
         self._calib_hint_label = QLabel()
-        self._calib_hint_label.setStyleSheet("color: #6b7280; font-size: 8pt;")
+        self._calib_hint_label.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 8pt;")
         self._calib_hint_label.setWordWrap(True)
         calib_layout.addWidget(self._calib_hint_label)
 
         self._calib_target_label = QLabel()
         self._calib_target_label.setStyleSheet(
-            "color:#245b8f;font-size:8pt;font-weight:600;"
+            f"color:{theme.PRIMARY};font-size:8pt;font-weight:600;"
         )
         calib_layout.addWidget(self._calib_target_label)
 
         self._calib_empty_btn = QPushButton("Sample Empty")
         self._calib_empty_btn.setObjectName("secondaryAction")
         self._calib_empty_btn.clicked.connect(self.calib_sample_empty_requested.emit)
-        calib_layout.addWidget(self._calib_empty_btn)
 
         self._calib_empty_val = QLabel("Empty area: --")
-        self._calib_empty_val.setStyleSheet("font-size: 8pt; color: #374151;")
-        calib_layout.addWidget(self._calib_empty_val)
+        self._calib_empty_val.setStyleSheet(f"font-size: 8pt; color: {theme.TEXT};")
 
         self._calib_product_btn = QPushButton("Sample Product")
         self._calib_product_btn.setObjectName("secondaryAction")
         self._calib_product_btn.clicked.connect(self.calib_sample_product_requested.emit)
-        calib_layout.addWidget(self._calib_product_btn)
 
         self._calib_product_val = QLabel("Product area: --")
-        self._calib_product_val.setStyleSheet("font-size: 8pt; color: #374151;")
-        calib_layout.addWidget(self._calib_product_val)
+        self._calib_product_val.setStyleSheet(f"font-size: 8pt; color: {theme.TEXT};")
 
         self._calib_threshold_val = QLabel("Threshold: --")
-        self._calib_threshold_val.setStyleSheet("font-size: 8pt; font-weight: bold; color: #1d4ed8;")
-        calib_layout.addWidget(self._calib_threshold_val)
+        self._calib_threshold_val.setStyleSheet(f"font-size: 8pt; font-weight: bold; color: {theme.PRIMARY};")
 
         self._calib_apply_btn = QPushButton("Apply Threshold")
         self._calib_apply_btn.setObjectName("primaryAction")
         self._calib_apply_btn.setEnabled(False)
         self._calib_apply_btn.clicked.connect(self._on_calib_apply)
-        calib_layout.addWidget(self._calib_apply_btn)
+        samples = QGridLayout()
+        samples.setHorizontalSpacing(12)
+        samples.setVerticalSpacing(8)
+        samples.addWidget(self._calib_empty_btn, 0, 0)
+        samples.addWidget(self._calib_empty_val, 0, 1)
+        samples.addWidget(self._calib_product_btn, 1, 0)
+        samples.addWidget(self._calib_product_val, 1, 1)
+        samples.addWidget(self._calib_threshold_val, 2, 0, 1, 2)
+        samples.setColumnStretch(1, 1)
+        calib_layout.addLayout(samples)
+        apply_row = QHBoxLayout()
+        apply_row.addWidget(self._calib_apply_btn)
+        apply_row.addStretch(1)
+        calib_layout.addLayout(apply_row)
+        calib_layout.addStretch(1)
+        self._calib_layout = calib_layout
 
         calib_group.setLayout(calib_layout)
-        equipment_layout.addWidget(calib_group, 1, 0)
+        equipment_layout.addWidget(calib_group, 0, 1, 2, 1)
 
         # Security (change PIN / lock)
         sec_group = QGroupBox("Security")
@@ -1354,16 +1384,41 @@ class ControlPanel(QGroupBox):
         self._change_pin_btn = QPushButton("Change PIN...")
         self._change_pin_btn.setObjectName("secondaryAction")
         self._change_pin_btn.clicked.connect(self._on_change_pin)
-        sec_layout.addWidget(self._change_pin_btn)
 
         self._lock_btn = QPushButton("Lock Engineer Mode")
         self._lock_btn.setObjectName("dangerAction")
         self._lock_btn.clicked.connect(self._lock_engineer)
-        sec_layout.addWidget(self._lock_btn)
+        # Hidden, not removed: the header's "返回檢測並鎖定" does the same,
+        # and a second, red, full-width lock read as the page's main action.
+        self._lock_btn.hide()
 
+        pin_row = QHBoxLayout()
+        pin_row.addWidget(self._change_pin_btn)
+        pin_row.addStretch(1)
+        sec_layout.addLayout(pin_row)
         sec_group.setLayout(sec_layout)
-        equipment_layout.addWidget(sec_group, 1, 1)
+
+        # General: settings an operator rarely touches, moved off the
+        # inspection screen so it carries only one product selector.
+        self.general_group = QGroupBox("General")
+        general_layout = QVBoxLayout()
+        general_layout.setSpacing(6)
+        general_layout.addWidget(self.language_label)
+        general_layout.addWidget(self.language_combo)
+        general_layout.addWidget(self.model_label)
+        general_layout.addWidget(self.inference_combo)
+        self.general_group.setLayout(general_layout)
         equipment_layout.setRowStretch(2, 1)
+
+        system_layout = QVBoxLayout(self.system_workspace)
+        system_layout.setContentsMargins(14, 14, 14, 14)
+        system_layout.setSpacing(14)
+        system_row = QHBoxLayout()
+        system_row.setSpacing(16)
+        system_row.addWidget(self.general_group, 1)
+        system_row.addWidget(sec_group, 1)
+        system_layout.addLayout(system_row)
+        system_layout.addStretch(1)
 
     # ------------------------------------------------------------------
     # Engineer page navigation (PIN gate)
@@ -1371,14 +1426,30 @@ class ControlPanel(QGroupBox):
 
     def _on_auto_mode_changed(self, enabled: bool) -> None:
         """Lock model-selection combos while Auto Mode is active."""
+        self._set_selection_locked(enabled)
+        self.auto_mode_toggled.emit(enabled)
+
+    def disarm_auto_mode_silently(self) -> None:
+        """Uncheck Auto Mode without re-entering the main window's handler.
+
+        Failure paths (auto start refused, camera lost) used to block signals
+        and uncheck the box directly, which skipped the unlock above: the
+        operator was left unable to change product until they toggled Auto
+        Mode on and off again.
+        """
+        self.auto_mode_chk.blockSignals(True)
+        self.auto_mode_chk.setChecked(False)
+        self.auto_mode_chk.blockSignals(False)
+        self._set_selection_locked(False)
+
+    def _set_selection_locked(self, locked: bool) -> None:
         for widget in (
             self.preset_combo,
             self.product_combo,
             self.area_combo,
             self.inference_combo,
         ):
-            widget.setEnabled(not enabled)
-        self.auto_mode_toggled.emit(enabled)
+            widget.setEnabled(not locked)
 
     def _lock_engineer(self) -> None:
         """Leave the engineering page; the next entry requires PIN again."""
@@ -1688,6 +1759,50 @@ class ControlPanel(QGroupBox):
         self.version_layout.insertWidget(0, workspace, 1)
         self.debug_group.hide()
 
+    def install_calibration_preview(self, preview: QWidget) -> None:
+        """Show the live preview inside the calibration it serves.
+
+        It used to sit above every engineering page, taking a fifth of the
+        screen on pages that never sample anything.
+        """
+        self._calib_layout.insertWidget(0, preview)
+
+    def install_new_model_page(self, page: QWidget) -> None:
+        """Put the train-from-scratch page in the 新模型 tab."""
+        self.new_model_layout.addWidget(page, 1)
+        self._new_model_page = page
+
+    def show_retraining_tab(self) -> None:
+        self.engineering_tabs.setCurrentWidget(self.improvement_workspace)
+
+    def install_retraining_flow(self, page: QWidget) -> None:
+        """Put the step-by-step retraining page in the 模型補訓 tab.
+
+        The page's steps open the review workspace and the progress view
+        themselves, so the two launch buttons for them are hidden (kept for
+        their wiring and tests). The training workbench stays, below the
+        page, as the engineers' tool for new products.
+        """
+        layout = self.improvement_layout
+        for index in reversed(range(layout.count())):
+            if layout.itemAt(index).spacerItem() is not None:
+                layout.takeAt(index)
+        layout.insertWidget(0, page, 1)
+        self._retraining_flow_page = page
+        self.retraining_workspace_btn.hide()
+        self.training_workspace_btn.hide()
+        self.improvement_workflow_label.hide()
+        self._apply_retraining_group_title()
+
+    def _apply_retraining_group_title(self) -> None:
+        zh = self._language.lower().startswith("zh")
+        if getattr(self, "_retraining_flow_page", None) is not None:
+            self.retraining_group.setTitle("其他工具" if zh else "Other tools")
+        else:
+            self.retraining_group.setTitle(
+                "資料與補訓工作流" if zh else "Data & Retraining Workflow"
+            )
+
     def set_current_inspection_combination(self, summary: str) -> None:
         """Update the read-only production combination shown in Engineering."""
         self.current_combination_label.setText(summary.strip() or "目前正式組合：—")
@@ -1705,7 +1820,9 @@ class ControlPanel(QGroupBox):
 
         # Operator section
         self.preset_label.setText(tr(self._language, "preset"))
-        self.auto_mode_chk.setText(tr(self._language, "auto_mode"))
+        self.auto_mode_chk.setText(tr(self._language, "auto_trigger"))
+        self.auto_mode_chk.updateGeometry()
+        self.general_group.setTitle(tr(self._language, "general_group"))
         self.button_group.setTitle(tr(self._language, "operation"))
         self.start_btn.setText(tr(self._language, "start"))
         self.stop_btn.setText(tr(self._language, "stop"))
@@ -1718,15 +1835,17 @@ class ControlPanel(QGroupBox):
         self.area_label.setText(tr(self._language, "area"))
         self.model_label.setText(tr(self._language, "model"))
         zh = self._language.lower().startswith("zh")
-        self.engineering_tabs.setTabText(
-            0, "版本與上線" if zh else "Versions & Deployment"
-        )
-        self.engineering_tabs.setTabText(
-            1, "資料與補訓" if zh else "Data & Retraining"
-        )
-        self.engineering_tabs.setTabText(
-            2, "設備與系統" if zh else "Equipment & System"
-        )
+        # By page, not by position: inserting a page must not rename the rest.
+        for workspace, zh_title, en_title in (
+            (self.version_workspace, "版本與上線", "Versions & Deployment"),
+            (self.improvement_workspace, "模型補訓", "Retraining"),
+            (self.new_model_workspace, "新模型", "New Model"),
+            (self.equipment_workspace, "設備與系統", "Equipment & System"),
+            (self.system_workspace, "一般與安全", "General & Security"),
+        ):
+            self.engineering_tabs.setTabText(
+                self.engineering_tabs.indexOf(workspace), zh_title if zh else en_title
+            )
         self.debug_group.setTitle(
             "檢測組合管理" if zh else "Inspection Combination Management"
         )
@@ -1773,9 +1892,7 @@ class ControlPanel(QGroupBox):
         self.display_group.setTitle(
             "顯示與輸出" if zh else "Display & Output"
         )
-        self.retraining_group.setTitle(
-            "資料與補訓工作流" if zh else "Data & Retraining Workflow"
-        )
+        self._apply_retraining_group_title()
         self.improvement_workflow_label.setText(
             "資料複核  →  模型補訓／顏色校正  →  新模型／顏色版本"
             if zh

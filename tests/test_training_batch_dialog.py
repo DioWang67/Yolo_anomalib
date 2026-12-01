@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QDialog, QLabel, QScrollArea
 
+from app.gui import theme
 from app.gui.hover_help import HoverHelpBadge
 from app.gui.training_batch_dialog import (
     CATEGORY_ROLE,
@@ -47,7 +48,7 @@ def test_batch_overview_restores_selection_and_counts(qtbot):
     selected_item = dialog.thumbnail_list.item(0)
     excluded_item = dialog.thumbnail_list.item(1)
     assert selected_item.text().startswith("✓ 已加入待送")
-    assert selected_item.background().color().name() == "#9fe0b2"
+    assert selected_item.background().color().name() == theme.OK.border.lower()
     assert selected_item.font().bold() is True
     assert excluded_item.text().startswith("○ 未加入待送")
     assert "已選擇 1 張" in dialog.summary_label.text()

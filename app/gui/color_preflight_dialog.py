@@ -31,6 +31,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.color_gamut_view import ColorGamutRow
 from app.gui.i18n import normalize_language, tr
 from core.services.color_preflight import (
@@ -73,19 +74,19 @@ from core.services.color_preflight_store import (
 #: part of the machine's software instead of a page from somewhere else. Only
 #: the amber is added, mixed to sit with the existing green and red rather than
 #: shout over them.
-_INK = "#1f2933"
-_INK_SOFT = "#52616f"
-_INK_FAINT = "#829ab1"
-_RULE = "#cbd5df"
-_RULE_SOFT = "#dde5ec"
+_INK = f"{theme.TEXT}"
+_INK_SOFT = f"{theme.TEXT_MUTED}"
+_INK_FAINT = f"{theme.AUX_GREY}"
+_RULE = f"{theme.BORDER_STRONG}"
+_RULE_SOFT = f"{theme.BORDER}"
 _SURFACE = "#ffffff"
-_GROUND = "#f4f6f8"
-_OK = "#16794c"
-_OK_WASH = "#e6f1eb"
-_WARN = "#8a5a10"
-_WARN_WASH = "#fbf1de"
-_NG = "#b42318"
-_NG_WASH = "#fbeae8"
+_GROUND = f"{theme.CANVAS}"
+_OK = f"{theme.OK.on_soft}"
+_OK_WASH = f"{theme.OK.soft}"
+_WARN = f"{theme.WARN.on_soft}"
+_WARN_WASH = f"{theme.WARN.soft}"
+_NG = f"{theme.NG.on_soft}"
+_NG_WASH = f"{theme.NG.soft}"
 
 _STATUS_COLORS = {
     STATUS_OK: (_OK, _OK_WASH),
@@ -269,35 +270,35 @@ class ColorPreflightDialog(QDialog):
             }}
             QLabel#preflightRemedy {{ color: {_INK_SOFT}; font-size: 9pt; }}
             QPushButton {{
-                background-color: #eef2f6;
+                background-color: {theme.CANVAS};
                 color: {_INK};
                 border: 1px solid {_RULE};
                 padding: 8px 14px;
                 border-radius: 6px;
                 font-weight: 600;
             }}
-            QPushButton:hover {{ background-color: #e4ebf2; }}
+            QPushButton:hover {{ background-color: {theme.PRIMARY_SOFT}; }}
             QPushButton#primaryAction {{
                 background-color: {_OK};
                 color: white;
                 border: none;
             }}
-            QPushButton#primaryAction:hover {{ background-color: #12643f; }}
+            QPushButton#primaryAction:hover {{ background-color: {theme.PRIMARY_HOVER}; }}
             QPushButton#secondaryAction {{
                 background-color: {_SURFACE};
-                color: #243b53;
-                border: 1px solid #bcccdc;
+                color: {theme.TEXT};
+                border: 1px solid {theme.BORDER};
             }}
             QPushButton:disabled {{
-                background-color: #d9e2ec;
+                background-color: {theme.DISABLED_FILL};
                 color: {_INK_FAINT};
-                border-color: #d9e2ec;
+                border-color: {theme.BORDER};
             }}
             /* An id selector outranks a bare :disabled, so the primary action
                needs its own disabled rule or it stays green while unusable --
                and "you may not record this board" is the point. */
             QPushButton#primaryAction:disabled {{
-                background-color: #d9e2ec;
+                background-color: {theme.DISABLED_FILL};
                 color: {_INK_FAINT};
             }}
             """

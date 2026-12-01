@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -24,6 +23,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.gui import theme
 from app.gui.metric_presentation import format_count_with_rate
 from core.services.acceptance_artifacts import color_scope_model_type
 from core.services.acceptance_matrix import (
@@ -251,7 +251,7 @@ class AcceptanceMatrixDialog(QDialog):
         controls = QHBoxLayout()
         self.workload_label = QLabel()
         self.run_button = QPushButton("開始驗收")
-        self.run_button.setStyleSheet("QPushButton { background: #006f5f; color: white; padding: 8px 18px; }")
+        self.run_button.setStyleSheet(f"QPushButton {{ background: {theme.PRIMARY}; color: white; padding: 8px 18px; }}")
         self.cancel_button = QPushButton("取消")
         self.cancel_button.setEnabled(False)
         self.open_report_button = QPushButton("開啟報告資料夾")
@@ -296,7 +296,7 @@ class AcceptanceMatrixDialog(QDialog):
             "顏色逃逸會顯示 UNKNOWN；這不是 0%，而是缺少可驗證逃逸的樣本。"
         )
         warning.setWordWrap(True)
-        warning.setStyleSheet("color: #9a5b00;")
+        warning.setStyleSheet(f"color: {theme.WARN.on_soft};")
         layout.addWidget(warning)
 
         self.add_model_button.clicked.connect(self._add_model_root)
@@ -438,7 +438,7 @@ class AcceptanceMatrixDialog(QDialog):
         reason_item = QTableWidgetItem(f"無法使用：{exclusion.reason}")
         for item in (label_item, reason_item):
             item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-            item.setForeground(QColor("#8a8f98"))
+            item.setForeground(QColor(f"{theme.TEXT_MUTED}"))
         self.color_table.setItem(row, 1, label_item)
         self.color_table.setItem(row, 2, reason_item)
 
@@ -650,7 +650,7 @@ class AcceptanceMatrixDialog(QDialog):
                     or (column == COLUMN_ERRORS and metrics.errors > 0)
                     or (column == COLUMN_STATUS and combination.error)
                 ):
-                    item.setForeground(Qt.red)
+                    item.setForeground(QColor(theme.NG.on_soft))
                 self.result_table.setItem(row, column, item)
         self.result_table.resizeColumnsToContents()
         self.result_table.horizontalHeader().setStretchLastSection(True)
@@ -838,12 +838,9 @@ def _excluded_item() -> QTableWidgetItem:
 
 def _next_release_version(releases) -> str:
     """Return a collision-free human version for one product/area."""
-    patches = []
-    for release in releases:
-        match = re.fullmatch(r"inspection-v1\.0\.(\d+)", release.display_version.strip())
-        if match:
-            patches.append(int(match.group(1)))
-    return f"inspection-v1.0.{max(patches, default=0) + 1}"
+    from core.services.retrain_release_candidate import next_release_display_version
+
+    return next_release_display_version(releases)
 
 
 def _format_rate(value: float | None) -> str:

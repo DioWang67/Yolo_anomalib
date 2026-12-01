@@ -8,6 +8,7 @@ pytestmark = pytest.mark.gui
 
 from PyQt5.QtCore import Qt
 
+from app.gui import theme
 from app.gui.i18n import tr
 from app.gui.widgets import CameraStatusIndicator
 
@@ -21,7 +22,7 @@ def test_indicator_exposes_text_color_state_and_reconnect_action(qtbot):
 
     assert indicator.state == "ready"
     assert tr("zh", "camera_state_ready") in indicator.state_label.text()
-    assert "#dcfce7" in indicator.state_label.styleSheet()
+    assert theme.OK.soft in indicator.state_label.styleSheet()
     assert indicator.reconnect_button.isHidden()
 
     indicator.set_state("unavailable")

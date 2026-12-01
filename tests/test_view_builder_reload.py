@@ -34,6 +34,48 @@ def test_reload_models_invalidates_runtime_and_refreshes_catalog() -> None:
     gui.load_available_models.assert_called_once_with()
 
 
+def _reload_gui(active_release):
+    return SimpleNamespace(
+        is_detection_running=Mock(return_value=False),
+        product_combo=_combo("Cable1"),
+        area_combo=_combo("A"),
+        inference_combo=_combo("yolo"),
+        controller=SimpleNamespace(reload_model_settings=Mock()),
+        load_available_models=Mock(),
+        log_message=Mock(),
+        _load_active_release=active_release,
+    )
+
+
+def test_reload_log_names_the_release_the_next_inspection_loads() -> None:
+    """With an active release, config.yaml is not what the line loads."""
+    release = SimpleNamespace(display_version="inspection-v1.0.10")
+    gui = _reload_gui(Mock(return_value=(release, {"mode": "RISK_ACCEPTED"})))
+
+    _reload_models(gui)
+
+    message = gui.log_message.call_args.args[0]
+    assert "inspection-v1.0.10" in message
+    assert "not used until a release containing it is activated" in message
+    assert "deployed files" not in message
+
+
+def test_reload_log_names_config_yaml_without_a_release() -> None:
+    gui = _reload_gui(Mock(return_value=None))
+
+    _reload_models(gui)
+
+    assert "deployed config.yaml for Cable1/A" in gui.log_message.call_args.args[0]
+
+
+def test_reload_log_reports_an_unreadable_release_instead_of_guessing() -> None:
+    gui = _reload_gui(Mock(side_effect=OSError("disk")))
+
+    _reload_models(gui)
+
+    assert "could not be read" in gui.log_message.call_args.args[0]
+
+
 def test_reload_models_refuses_while_detection_is_running(monkeypatch) -> None:
     """A running inspection must not swap its model underneath a frame."""
     warning = Mock()

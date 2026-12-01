@@ -1,9 +1,9 @@
-"""Tests for re-deriving the exposure without anybody asking.
+"""Tests for re-deriving the exposure when a line start asks for it.
 
-The load-bearing tests here are the refusals. This runs unprompted, while an
-operator is walking up to a station, so every way it can decline has to leave
-the station exactly as it behaves today -- no modal, no exception out of a Qt
-slot, and the configured exposure still in force.
+The load-bearing tests here are the refusals and the callback. A line start
+waits on ``on_done``, so every way the run can decline or end must call it
+exactly once -- after the worker has let go of the camera -- with no modal, no
+exception out of a Qt slot, and the configured exposure in force on failure.
 """
 
 from __future__ import annotations
@@ -167,8 +167,10 @@ class AutoCalibrationHost(
         self.light_applied: list[tuple] = []
         self._autocalib_worker = None
         self._autocalib_scope = None
-        self._autocalib_timer = None
+        self._autocalib_on_done = None
+        self._autocalib_result = None
         self._last_autocalibrated_scope = None
+        self._line_start_status = "a line start"
 
     def is_detection_running(self) -> bool:
         return self._detection_running
@@ -247,64 +249,57 @@ def host(tmp_path, app, **kwargs) -> AutoCalibrationHost:
 # -- the refusals -----------------------------------------------------------
 
 
+def run(widget, scope=CABLE1):
+    """Ask for a run and return every ``(ok, detail)`` it reported."""
+    reports: list[tuple[bool, str]] = []
+    widget._calibrate_exposure(scope, lambda ok, detail: reports.append((ok, detail)))
+    return reports
+
+
 def test_nothing_runs_while_the_camera_is_being_used(tmp_path, app):
     """The camera has no lock; the whole codebase serialises on this flag."""
     widget = host(tmp_path, app, detection_running=True)
 
-    widget._run_scheduled_autocalibration()
+    reports = run(widget)
 
     assert FakeWorker.instances == []
-    assert widget._last_autocalibrated_scope is None
+    assert [ok for ok, _detail in reports] == [False]
 
 
-def test_nothing_runs_before_a_station_is_selected(tmp_path, app):
-    """Camera-ready can land before the model list has loaded."""
-    widget = host(tmp_path, app)
-    widget.area_combo = FakeCombo("")
-
-    widget._run_scheduled_autocalibration()
-
-    assert FakeWorker.instances == []
-    assert widget._last_autocalibrated_scope is None
-
-
-def test_a_camera_less_attempt_does_not_consume_the_run(tmp_path, app):
-    """The combos can fill before the camera opens; the later call must work."""
+def test_nothing_runs_without_a_camera(tmp_path, app):
     widget = host(tmp_path, app, camera=None)
 
-    widget._run_scheduled_autocalibration()
+    reports = run(widget)
+
     assert FakeWorker.instances == []
-    assert widget._last_autocalibrated_scope is None
-
-    widget.controller.detection_system.camera = FakeCamera()
-    widget._run_scheduled_autocalibration()
-
-    assert len(FakeWorker.instances) == 1
+    assert [ok for ok, _detail in reports] == [False]
 
 
-def test_a_station_with_no_recorded_target_is_left_alone(tmp_path, app):
-    """The entire rollout gate: no target means nobody has calibrated here.
+def test_a_second_request_while_one_runs_is_refused_not_queued(tmp_path, app):
+    widget = host(tmp_path, app)
+    widget._autocalib_worker = object()
 
-    Every LED/* and PCBA1/* station takes this branch, so they are untouched
-    without needing a config key or a toggle to say so.
+    reports = run(widget)
+
+    assert FakeWorker.instances == []
+    assert reports == [(False, "Calibration is already running.")]
+
+
+def test_a_station_with_no_recorded_target_succeeds_without_a_run(tmp_path, app):
+    """Nothing to calibrate: the configured exposure is the answer.
+
+    Every LED/* and PCBA1/* station takes this branch. It reports success so a
+    golden check on such a station is not held up by a calibration it cannot
+    have, and records "converged" so the check's illumination gate agrees.
     """
     widget = host(tmp_path, app, target=None)
 
-    widget._run_scheduled_autocalibration()
+    reports = run(widget)
 
     assert FakeWorker.instances == []
     assert widget.controller.override_calls == []
-    # Marked, so it is not retried on every repaint of the combos.
-    assert widget._last_autocalibrated_scope == CABLE1
-
-
-def test_the_same_station_is_not_calibrated_twice(tmp_path, app):
-    widget = host(tmp_path, app)
-
-    widget._run_scheduled_autocalibration()
-    widget._run_scheduled_autocalibration()
-
-    assert len(FakeWorker.instances) == 1
+    assert [ok for ok, _detail in reports] == [True]
+    assert widget._last_autocalibration_status.converged
 
 
 # -- the run ----------------------------------------------------------------
@@ -313,20 +308,42 @@ def test_the_same_station_is_not_calibrated_twice(tmp_path, app):
 def test_a_converged_run_is_held_for_the_session_and_named_as_such(tmp_path, app):
     widget = host(tmp_path, app)
 
-    widget._run_scheduled_autocalibration()
+    reports = run(widget)
 
     assert widget.controller.override_calls == [(CABLE1, 21980.0)]
     assert widget._last_autocalibrated_scope == CABLE1
-    assert "21980" in widget._status.messages[-1]
+    assert reports and reports[0][0] is True
+    assert "21980" in reports[0][1]
     # The operator is told the config file was not touched.
     assert "not changed" in widget._status.messages[-1]
+
+
+def test_the_report_comes_after_the_worker_has_let_go_of_the_camera(tmp_path, app):
+    """A golden check starts inspecting from the callback; the camera must be free."""
+    widget = host(tmp_path, app)
+    seen = []
+    widget._calibrate_exposure(
+        CABLE1, lambda ok, detail: seen.append(widget._autocalibration_in_progress())
+    )
+
+    assert seen == [False]
+
+
+def test_a_run_starts_from_the_configured_exposure(tmp_path, app):
+    """So a run that does not land leaves the number a person chose."""
+    widget = host(tmp_path, app)
+    widget._last_autocalibrated_scope = CABLE1
+
+    run(widget)
+
+    assert widget.controller.clear_calls == 1
 
 
 def test_the_camera_cache_is_dropped_before_the_loop_touches_hardware(tmp_path, app):
     """So whatever the loop leaves behind, the next apply re-pushes it."""
     widget = host(tmp_path, app)
 
-    widget._run_scheduled_autocalibration()
+    run(widget)
 
     assert widget.controller.invalidate_calls == 1
 
@@ -334,13 +351,12 @@ def test_the_camera_cache_is_dropped_before_the_loop_touches_hardware(tmp_path, 
 def test_the_led_keepalive_is_suspended_for_the_run(tmp_path, app):
     widget = host(tmp_path, app)
 
-    widget._run_scheduled_autocalibration()
+    run(widget)
 
     assert widget.keepalive[0] == "stop"
 
 
-def test_a_run_that_does_not_converge_changes_nothing(tmp_path, app):
-    """The station degrades to exactly today's behaviour, and says so once."""
+def test_a_run_that_does_not_converge_keeps_the_configured_exposure(tmp_path, app):
     FakeWorker.outcome = CalibrationOutcome(
         success=False,
         reason=CalibrationReason.EXHAUSTED,
@@ -351,40 +367,42 @@ def test_a_run_that_does_not_converge_changes_nothing(tmp_path, app):
     )
     widget = host(tmp_path, app)
 
-    widget._run_scheduled_autocalibration()
+    reports = run(widget)
 
     assert widget.controller.override_calls == []
-    assert "exhausted" in widget._status.messages[-1]
+    assert reports and reports[0][0] is False
+    assert "exhausted" in reports[0][1]
     assert widget.light_applied == [CABLE1]
-    # Still marked: a station that cannot converge must not retry forever.
-    assert widget._last_autocalibrated_scope == CABLE1
+    assert not widget._last_autocalibration_status.converged
 
 
 def test_a_worker_failure_is_reported_and_never_raised(tmp_path, app):
     FakeWorker.failure = "camera went away"
     widget = host(tmp_path, app)
 
-    widget._run_scheduled_autocalibration()
+    reports = run(widget)
 
     assert widget.controller.override_calls == []
     assert any("camera went away" in message for message in widget.logs)
+    assert reports and reports[0][0] is False
+    assert "camera went away" in reports[0][1]
 
 
-def test_switching_station_stops_applying_the_previous_ones_exposure(tmp_path, app):
+def test_a_callback_that_raises_does_not_escape_into_qt(tmp_path, app):
     widget = host(tmp_path, app)
-    widget._run_scheduled_autocalibration()
-    before = widget.controller.clear_calls
 
-    widget.product_combo = FakeCombo("PCBA1")
-    widget._run_scheduled_autocalibration()
+    def broken(ok, detail):
+        raise RuntimeError("caller bug")
 
-    assert widget.controller.clear_calls == before + 1
+    widget._calibrate_exposure(CABLE1, broken)
+
+    assert widget._autocalib_worker is None
 
 
 def test_fusion_is_calibrated_as_the_yolo_station_it_reads(tmp_path, app):
     widget = host(tmp_path, app, inference="fusion")
 
-    widget._run_scheduled_autocalibration()
+    run(widget, ("Cable1", "A", "fusion"))
 
     assert widget.controller.override_calls == [(CABLE1, 21980.0)]
 
@@ -400,11 +418,12 @@ def test_a_run_in_flight_blocks_start_and_then_releases_it(tmp_path, app):
     assert not widget._autocalibration_in_progress()
 
 
-def test_a_camera_change_forgets_what_the_last_session_measured(tmp_path, app):
+def test_a_camera_change_forgets_the_exposure_and_the_line_start(tmp_path, app):
     widget = host(tmp_path, app)
-    widget._run_scheduled_autocalibration()
+    run(widget)
 
     widget._reset_autocalibration_for_camera_change()
 
     assert widget._last_autocalibrated_scope is None
     assert widget.controller.clear_calls >= 1
+    assert widget._line_start_status is None

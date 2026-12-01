@@ -30,6 +30,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.i18n import normalize_language, tr
 from app.gui.widgets import ImageViewer
 from core.services.inspection_excel_report import (
@@ -58,12 +59,12 @@ _PERIOD_ALL = "ALL"
 _PERIOD_CUSTOM = "CUSTOM"
 
 _STATUS_COLORS = {
-    "PASS": QColor("#dcfce7"),
-    "FAIL": QColor("#fee2e2"),
-    "DETECTION_FAIL": QColor("#fee2e2"),
-    "NG": QColor("#fee2e2"),
-    "ERROR": QColor("#fef3c7"),
-    "INFERENCE_ERROR": QColor("#fef3c7"),
+    "PASS": QColor(f"{theme.OK.soft}"),
+    "FAIL": QColor(f"{theme.NG.soft}"),
+    "DETECTION_FAIL": QColor(f"{theme.NG.soft}"),
+    "NG": QColor(f"{theme.NG.soft}"),
+    "ERROR": QColor(f"{theme.WARN.soft}"),
+    "INFERENCE_ERROR": QColor(f"{theme.WARN.soft}"),
 }
 
 _REASON_TRANSLATION_KEYS = {
@@ -262,16 +263,16 @@ class InspectionHistoryPage(QWidget):
 
         self.setStyleSheet(
             "QWidget#InspectionHistoryPage {"
-            "background:#f3f6fa;"
-            "font-family:'Segoe UI','Microsoft JhengHei';font-size:10pt;}"
+            f"background:{theme.CANVAS};"
+            f"font-family:{theme.font_family_css()};font-size:10pt;}}"
             "QFrame#historyHeader,QFrame#historyFilterCard,"
             "QFrame#historySummaryCard,QFrame#historyDetailCard {"
-            "background:white;border:1px solid #dce3ec;border-radius:9px;}"
+            f"background:white;border:1px solid {theme.BORDER};border-radius:9px;}}"
             "QPushButton#historyBackButton {"
-            "background:transparent;color:#34506b;border:0;padding:8px 12px;"
+            f"background:transparent;color:{theme.TEXT};border:0;padding:8px 12px;"
             "font-weight:600;}"
             "QPushButton#historyBackButton:hover {"
-            "background:#edf3f8;border-radius:6px;}"
+            f"background:{theme.PRIMARY_SOFT};border-radius:6px;}}"
         )
 
         root = QVBoxLayout(self)
@@ -282,7 +283,7 @@ class InspectionHistoryPage(QWidget):
         self.summary_scope_label = QLabel(self)
         self.summary_scope_label.setWordWrap(True)
         self.summary_scope_label.setStyleSheet(
-            "background:#eef4fa;color:#334e68;border:1px solid #d4e1ec;"
+            f"background:{theme.PRIMARY_SOFT};color:{theme.TEXT};border:1px solid {theme.BORDER};"
             "border-radius:7px;padding:7px 10px;font-size:9pt;"
         )
         root.addWidget(self.summary_scope_label)
@@ -304,20 +305,20 @@ class InspectionHistoryPage(QWidget):
 
         divider = QFrame(header)
         divider.setFrameShape(QFrame.VLine)
-        divider.setStyleSheet("color:#dce3ec;")
+        divider.setStyleSheet(f"color:{theme.BORDER};")
         layout.addWidget(divider)
 
         title_column = QVBoxLayout()
         title_column.setSpacing(2)
         self.title_label = QLabel(header)
         self.title_label.setStyleSheet(
-            "font-size:14pt;font-weight:700;color:#1f3347;border:0;"
+            f"font-size:14pt;font-weight:700;color:{theme.TEXT};border:0;"
         )
         title_column.addWidget(self.title_label)
         self.hint_label = QLabel(header)
         self.hint_label.setWordWrap(True)
         self.hint_label.setStyleSheet(
-            "color:#5b6b7c;font-size:9pt;border:0;"
+            f"color:{theme.TEXT_MUTED};font-size:9pt;border:0;"
         )
         title_column.addWidget(self.hint_label)
         layout.addLayout(title_column, 1)
@@ -325,14 +326,14 @@ class InspectionHistoryPage(QWidget):
         self.scope_badge = QLabel(header)
         self.scope_badge.setAlignment(Qt.AlignCenter)
         self.scope_badge.setStyleSheet(
-            "background:#eef6ff;color:#245b8f;border:1px solid #bdd7ee;"
+            f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};border:1px solid {theme.AUX_BLUE};"
             "border-radius:11px;padding:4px 10px;font-weight:600;"
         )
         layout.addWidget(self.scope_badge)
         self.sync_badge = QLabel(header)
         self.sync_badge.setAlignment(Qt.AlignCenter)
         self.sync_badge.setStyleSheet(
-            "background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;"
+            f"background:{theme.CANVAS};color:{theme.TEXT};border:1px solid {theme.BORDER};"
             "border-radius:11px;padding:4px 10px;font-weight:600;"
         )
         layout.addWidget(self.sync_badge)
@@ -464,11 +465,11 @@ class InspectionHistoryPage(QWidget):
         value = QLabel("0", card)
         value.setAlignment(Qt.AlignCenter)
         value.setStyleSheet(
-            "font-size:15pt;font-weight:700;color:#1f3347;border:0;"
+            f"font-size:15pt;font-weight:700;color:{theme.TEXT};border:0;"
         )
         caption = QLabel(card)
         caption.setAlignment(Qt.AlignCenter)
-        caption.setStyleSheet("color:#617286;font-size:9pt;border:0;")
+        caption.setStyleSheet(f"color:{theme.TEXT_MUTED};font-size:9pt;border:0;")
         layout.addWidget(value)
         layout.addWidget(caption)
         parent_layout.addWidget(card, 1)
@@ -502,7 +503,7 @@ class InspectionHistoryPage(QWidget):
         detail_layout.setSpacing(8)
         self.detail_title = QLabel(detail)
         self.detail_title.setStyleSheet(
-            "font-size:12pt;font-weight:700;color:#1f3347;border:0;"
+            f"font-size:12pt;font-weight:700;color:{theme.TEXT};border:0;"
         )
         detail_layout.addWidget(self.detail_title)
 
@@ -533,13 +534,13 @@ class InspectionHistoryPage(QWidget):
         ):
             name = QLabel(detail)
             name.setStyleSheet(
-                "color:#617286;font-weight:600;border:0;font-size:9pt;"
+                f"color:{theme.TEXT_MUTED};font-weight:600;border:0;font-size:9pt;"
             )
             value = QLabel(detail)
             value.setWordWrap(True)
             value.setTextInteractionFlags(Qt.TextSelectableByMouse)
             value.setStyleSheet(
-                "color:#243b53;border:0;font-size:9pt;"
+                f"color:{theme.TEXT};border:0;font-size:9pt;"
             )
             self.detail_grid.addWidget(name, row, 0, Qt.AlignTop)
             self.detail_grid.addWidget(value, row, 1)
@@ -1085,7 +1086,7 @@ class InspectionHistoryPage(QWidget):
                 tr(self._language, "history_sync_disabled")
             )
             self.sync_badge.setStyleSheet(
-                "background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;"
+                f"background:{theme.CANVAS};color:{theme.TEXT};border:1px solid {theme.BORDER};"
                 "border-radius:11px;padding:4px 10px;font-weight:600;"
             )
             return
@@ -1098,15 +1099,15 @@ class InspectionHistoryPage(QWidget):
         if sync.dead:
             key = "history_sync_failed"
             value = sync.dead
-            colors = ("#fee2e2", "#991b1b", "#fecaca")
+            colors = (f"{theme.NG.soft}", f"{theme.NG.on_soft}", f"{theme.NG.border}")
         elif sync.pending or sync.inflight:
             key = "history_sync_pending"
             value = sync.pending + sync.inflight
-            colors = ("#fef3c7", "#92400e", "#fde68a")
+            colors = (f"{theme.WARN.soft}", f"{theme.WARN.on_soft}", f"{theme.WARN.border}")
         else:
             key = "history_sync_current"
             value = sync.synced
-            colors = ("#dcfce7", "#166534", "#bbf7d0")
+            colors = (f"{theme.OK.soft}", f"{theme.OK.on_soft}", f"{theme.OK.border}")
         self.sync_badge.setText(
             tr(self._language, key).format(count=f"{value:,}")
         )
@@ -1485,10 +1486,17 @@ class InspectionHistoryPage(QWidget):
 
 
 def _display_status(status: str) -> str:
+    """The line's vocabulary, as on the inspection screen's lamp.
+
+    Records keep PASS / FAIL / ERROR; only the display reads OK / NG, and
+    both FAIL flavours read NG, as the operator acts on them the same way.
+    """
     normalized = str(status or "").strip().upper()
-    if normalized == "DETECTION_FAIL":
+    if normalized == "PASS":
+        return "OK"
+    if normalized in {"FAIL", "DETECTION_FAIL"}:
         return "NG"
-    if normalized == "INFERENCE_ERROR":
+    if normalized in {"ERROR", "INFERENCE_ERROR"}:
         return "ERROR"
     return normalized or "--"
 

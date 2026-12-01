@@ -28,6 +28,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.gui import theme
 from app.gui.i18n import normalize_language, tr
 from core.services.auto_calibrator import (
     CalibrationOutcome,
@@ -157,14 +158,15 @@ class CalibrationDialog(QDialog):
         self._preview_label.setMinimumSize(_PREVIEW_MIN_WIDTH, _PREVIEW_MIN_HEIGHT)
         self._preview_label.setAlignment(Qt.AlignCenter)
         self._preview_label.setStyleSheet(
-            "background-color: #111827; color: #9ca3af; border: 1px solid #374151;"
+            f"background-color: {theme.IMAGE_BACKDROP}; color: {theme.IMAGE_BACKDROP_TEXT}; "
+            f"border: 1px solid {theme.IMAGE_BACKDROP_BORDER};"
         )
         self._preview_label.setText(self._t("calib_preview_waiting"))
         layout.addWidget(self._preview_label)
 
         self._sample_hint = QLabel(self._t("calib_sample_hint"))
         self._sample_hint.setWordWrap(True)
-        self._sample_hint.setStyleSheet("color: #6b7280; font-size: 8pt;")
+        self._sample_hint.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 8pt;")
         layout.addWidget(self._sample_hint)
 
         form = QFormLayout()

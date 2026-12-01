@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.dialog_geometry import configure_responsive_dialog
 from core.retraining_options import (
     MAX_AUGMENTATIONS_PER_IMAGE,
@@ -74,13 +75,13 @@ class RetrainingSettingsDialog(QDialog):
         selected = initial or self.load_saved_options()
 
         title = QLabel("開始前確認訓練參數")
-        title.setStyleSheet("font-size: 16pt; font-weight: 700; color: #1f3550;")
+        title.setStyleSheet(f"font-size: 16pt; font-weight: 700; color: {theme.TEXT};")
         description = QLabel(
             "系統已準備好安全的建議值，通常直接確認即可。完成後會先比較新舊模型，"
             "只有通過品質檢查才會部署。"
         )
         description.setWordWrap(True)
-        description.setStyleSheet("color: #5b6673;")
+        description.setStyleSheet(f"color: {theme.TEXT_MUTED};")
 
         self.batch_version_edit = QLineEdit()
         fixed_batch_version = str(batch_version or "").strip()
@@ -109,7 +110,7 @@ class RetrainingSettingsDialog(QDialog):
         self.identity_card = QFrame()
         self.identity_card.setFrameShape(QFrame.StyledPanel)
         self.identity_card.setStyleSheet(
-            "QFrame { background:#eef6ff;border:1px solid #b7d5f2;"
+            f"QFrame {{ background:{theme.PRIMARY_SOFT};border:1px solid {theme.AUX_BLUE};"
             "border-radius:8px;padding:10px; }"
         )
         self.identity_card.setLayout(identity_form)
@@ -144,14 +145,14 @@ class RetrainingSettingsDialog(QDialog):
         self.position_card = QFrame()
         self.position_card.setFrameShape(QFrame.StyledPanel)
         self.position_card.setStyleSheet(
-            "QFrame { background: #eef6ff; border: 1px solid #b7d5f2; "
+            f"QFrame {{ background: {theme.PRIMARY_SOFT}; border: 1px solid {theme.AUX_BLUE}; "
             "border-radius: 8px; padding: 10px; }"
         )
         self.position_card.setLayout(position_form)
 
         self.position_note = QLabel()
         self.position_note.setWordWrap(True)
-        self.position_note.setStyleSheet("color: #344054; padding: 2px 4px;")
+        self.position_note.setStyleSheet(f"color: {theme.TEXT}; padding: 2px 4px;")
 
         self.epochs_spin = QSpinBox()
         self.epochs_spin.setRange(MIN_EPOCHS, MAX_EPOCHS)
@@ -186,7 +187,7 @@ class RetrainingSettingsDialog(QDialog):
         self.settings_card = QFrame()
         self.settings_card.setFrameShape(QFrame.StyledPanel)
         self.settings_card.setStyleSheet(
-            "QFrame { background: #f7f9fb; border: 1px solid #d9e0e7; "
+            f"QFrame {{ background: {theme.CANVAS}; border: 1px solid {theme.BORDER}; "
             "border-radius: 8px; padding: 10px; }"
         )
         self.settings_card.setLayout(form)
@@ -204,17 +205,17 @@ class RetrainingSettingsDialog(QDialog):
         # accept previously persisted values.
         self.advanced_toggle.setChecked(True)
         self.advanced_toggle.setStyleSheet(
-            "QPushButton { text-align:left; background:#f5f7fa; color:#344054; "
-            "border:1px solid #d8dee6; border-radius:6px; padding:9px 12px; "
-            "font-weight:bold; } QPushButton:checked { background:#eef6ff; "
-            "border-color:#8bb8e8; }"
+            f"QPushButton {{ text-align:left; background:{theme.CANVAS}; color:{theme.TEXT}; "
+            f"border:1px solid {theme.BORDER}; border-radius:6px; padding:9px 12px; "
+            f"font-weight:bold; }} QPushButton:checked {{ background:{theme.PRIMARY_SOFT}; "
+            f"border-color:{theme.AUX_BLUE}; }}"
         )
         self.advanced_toggle.toggled.connect(self._toggle_advanced_settings)
 
         self.summary_label = QLabel()
         self.summary_label.setWordWrap(True)
         self.summary_label.setStyleSheet(
-            "background: #eaf5ee; color: #245c36; padding: 10px; border-radius: 6px;"
+            f"background: {theme.OK.soft}; color: {theme.OK.on_soft}; padding: 10px; border-radius: 6px;"
         )
 
         buttons = QDialogButtonBox(

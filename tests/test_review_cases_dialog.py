@@ -10,6 +10,7 @@ import pytest
 from PyQt5.QtCore import QDateTime, Qt
 from PyQt5.QtWidgets import QDialog, QLabel, QMessageBox, QPushButton
 
+from app.gui import theme
 from app.gui.review_cases_dialog import (
     LEGACY_REVIEW_LAYOUT_ENV,
     LEGACY_SELECTED_PAGE_ENV,
@@ -715,12 +716,12 @@ def test_review_gallery_uses_obvious_checked_badge_and_color(qtbot):
     item = gallery.thumbnail_list.item(0)
 
     assert item.text().startswith("○ 未選取")
-    assert item.background().color().name() == "#fff7ed"
+    assert item.background().color().name() == theme.WARN.soft.lower()
 
     item.setCheckState(Qt.Checked)
 
     assert item.text().startswith("✓ 已選取")
-    assert item.background().color().name() == "#b7ebc6"
+    assert item.background().color().name() == theme.OK.border.lower()
     assert item.font().bold() is True
 
 

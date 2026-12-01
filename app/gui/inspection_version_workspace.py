@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.gui import theme
 from app.gui.color_baseline_rebuild_dialog import (
     ColorBaselineRebuildDialog,
 )
@@ -84,6 +85,27 @@ def _detail_value(
     return str(payload.get(key) or "")
 
 
+
+_GENERIC_ARTIFACT_NAMES = frozenset({"config.json", "manifest.json", "config.yaml"})
+
+
+def short_source_name(source: object) -> str:
+    """A table-sized name for a component's file; the full path goes in a tooltip.
+
+    Colour revisions and profiles all end in ``config.json`` / ``manifest.json``
+    under an id-named folder, so the folder's first characters are what tells
+    two rows apart. Model files carry their own version in the file name.
+    """
+    # Station records hold Windows paths; PureWindowsPath splits on both
+    # separators on any OS, where Path on Linux kept the whole string as one
+    # name and the table showed it unshortened.
+    path = PureWindowsPath(str(source or ""))
+    if not path.name:
+        return ""
+    if path.name.lower() in _GENERIC_ARTIFACT_NAMES and path.parent.name:
+        return f"{path.parent.name[:8]}…/{path.name}"
+    return path.name
+
 class InspectionVersionWorkspace(QWidget):
     """Manage components, candidates, validation and deployment in one page."""
 
@@ -130,8 +152,10 @@ class InspectionVersionWorkspace(QWidget):
 
         self.production_summary = QLabel("目前正式組合：—")
         self.production_summary.setWordWrap(True)
+        # Information, not a verdict: green is kept for OK.
         self.production_summary.setStyleSheet(
-            "background:#edf6ed;color:#246b36;border:1px solid #bad8bf;border-radius:6px;padding:10px;font-weight:600;"
+            f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};border:1px solid {theme.AUX_BLUE};"
+            "border-radius:6px;padding:10px;font-weight:600;"
         )
         layout.addWidget(self.production_summary)
 
@@ -192,7 +216,7 @@ class InspectionVersionWorkspace(QWidget):
         self.component_details = QLabel("請選取模型或顏色版本。")
         self.component_details.setWordWrap(True)
         self.component_details.setMaximumHeight(90)
-        self.component_details.setStyleSheet("background:#eef2f6;border:1px solid #c8d1dc;padding:8px;")
+        self.component_details.setStyleSheet(f"background:{theme.CANVAS};border:1px solid {theme.BORDER};padding:8px;")
         layout.addWidget(self.component_details)
         actions = QHBoxLayout()
         actions.addStretch(1)
@@ -218,7 +242,7 @@ class InspectionVersionWorkspace(QWidget):
         self.candidate_color_summary.setObjectName("CandidateColorConfigurationSummary")
         self.candidate_color_summary.setWordWrap(True)
         self.candidate_color_summary.setStyleSheet(
-            "QLabel { background: #eef5ff; border: 1px solid #b8cce8; "
+            f"QLabel {{ background: {theme.PRIMARY_SOFT}; border: 1px solid {theme.AUX_BLUE}; "
             "border-radius: 4px; padding: 8px; }"
         )
         self.candidate_version_edit = QLineEdit()
@@ -289,7 +313,7 @@ class InspectionVersionWorkspace(QWidget):
         self.acceptance_summary = QLabel("驗收資料：—")
         self.acceptance_summary.setWordWrap(True)
         self.acceptance_summary.setStyleSheet(
-            "background:#fff7e8;color:#8a5a00;border:1px solid #ead3a3;border-radius:6px;padding:10px;"
+            f"background:{theme.WARN.soft};color:{theme.WARN.on_soft};border:1px solid {theme.WARN.border};border-radius:6px;padding:10px;"
         )
         layout.addWidget(self.acceptance_summary)
         validation_actions = QHBoxLayout()
@@ -300,8 +324,8 @@ class InspectionVersionWorkspace(QWidget):
         self.quick_validation_button = QPushButton("驗收選取版本")
         self.quick_validation_button.setEnabled(False)
         self.quick_validation_button.setStyleSheet(
-            "QPushButton { background:#006f5f;color:white;padding:7px 16px; }"
-            "QPushButton:disabled { background:#9ba8a5;color:#eef2f1; }"
+            f"QPushButton {{ background:{theme.PRIMARY};color:white;padding:7px 16px; }}"
+            f"QPushButton:disabled {{ background:{theme.DISABLED_FILL};color:{theme.DISABLED_TEXT}; }}"
         )
         self.quick_validation_button.clicked.connect(
             self._request_quick_validation
@@ -442,11 +466,13 @@ class InspectionVersionWorkspace(QWidget):
                 record.version,
                 record.integrity,
                 format_local_timestamp(record.created_at),
-                str(record.source_path),
+                short_source_name(record.source_path),
             )
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 item.setData(_RECORD_ROLE, record)
+                if column == len(values) - 1:
+                    item.setToolTip(str(record.source_path))
                 self.component_table.setItem(row, column, item)
         if visible:
             self.component_table.selectRow(0)
@@ -988,14 +1014,9 @@ class InspectionVersionWorkspace(QWidget):
                 self._color_revisions[f"color:{revision.revision_id}"] = revision
 
     def _next_release_version(self) -> str:
-        patches: list[int] = []
-        prefix = "inspection-v1.0."
-        for release in self._releases:
-            if release.display_version.startswith(prefix):
-                suffix = release.display_version[len(prefix) :]
-                if suffix.isdigit():
-                    patches.append(int(suffix))
-        return f"{prefix}{max(patches, default=0) + 1}"
+        from core.services.retrain_release_candidate import next_release_display_version
+
+        return next_release_display_version(self._releases)
 
     def _render_candidates(self) -> None:
         self.candidate_table.setRowCount(len(self._releases))
