@@ -96,6 +96,7 @@ from app.gui.inspection_version_workspace import (  # noqa: E402
 from app.gui.light_handler import LightHandlerMixin  # noqa: E402
 from app.gui.line_start_handler import LineStartHandlerMixin  # noqa: E402
 from app.gui.model_config_dialog import ModelConfigDialog  # noqa: E402
+from app.gui.new_model_page import NewModelPage, NewModelSources  # noqa: E402
 from app.gui.panels.control_panel import ControlPanel  # noqa: E402
 from app.gui.panels.image_panel import ImagePanel  # noqa: E402
 from app.gui.panels.info_panel import InfoPanel  # noqa: E402
@@ -327,6 +328,8 @@ class DetectionSystemGUI(
         # training workspace is not worth doing on every launch.
         self.retraining_flow_page = RetrainingFlowPage(language=self.current_language)
         self.control_panel.install_retraining_flow(self.retraining_flow_page)
+        self.new_model_page = NewModelPage(language=self.current_language)
+        self.control_panel.install_new_model_page(self.new_model_page)
         self.engineering_settings_page = EngineeringSettingsPage(
             self.control_panel.engineering_panel,
             language=self.current_language,
@@ -482,6 +485,8 @@ class DetectionSystemGUI(
         self.retraining_flow_page.release_activated.connect(
             self._on_inspection_release_activated
         )
+        self.new_model_page.retraining_requested.connect(self._show_retraining_flow)
+        self.new_model_page.models_reload_requested.connect(self._reload_model_catalogue)
         self.control_panel.engineering_settings_requested.connect(
             self.show_engineering_settings
         )
@@ -649,6 +654,7 @@ class DetectionSystemGUI(
             self.product_combo.currentText(),
             self.area_combo.currentText(),
         )
+        self._attach_new_model_sources()
         QTimer.singleShot(
             0,
             self.engineering_settings_page.back_button.setFocus,
@@ -773,6 +779,46 @@ class DetectionSystemGUI(
             return
         self.retraining_flow_page.set_sources(sources)
         self._retraining_flow_sources_attached = True
+
+    def _attach_new_model_sources(self) -> None:
+        """Give the 新模型 page its station sources, once; refresh it every time."""
+        if not getattr(self, "_new_model_sources_attached", False):
+            try:
+                from core.workspace import load_workspace_paths
+
+                paths = load_workspace_paths()
+                sources = NewModelSources.for_station(
+                    training_root=paths.training_project,
+                    training_data=paths.training_data,
+                    models_dir=paths.inference_models,
+                    station_data=paths.station_data,
+                    project_root=self._project_root,
+                    list_scopes=lambda: [
+                        (product, area)
+                        for product in self.available_products
+                        for area in self.available_areas.get(product, [])
+                    ],
+                    is_inspection_running=self.is_detection_running,
+                    is_authorized=self._engineering_session_active,
+                )
+            except (OSError, RuntimeError, ValueError) as exc:
+                self._logger.warning("New-model page has no station sources: %s", exc)
+                return
+            self.new_model_page.set_sources(sources)
+            self._new_model_sources_attached = True
+            return
+        self.new_model_page.refresh()
+
+    def _show_retraining_flow(self) -> None:
+        """From 新模型: a deployed model is accepted and put live in 模型補訓."""
+        self.control_panel.show_retraining_tab()
+        self.retraining_flow_page.refresh(force=True)
+
+    def _reload_model_catalogue(self) -> None:
+        """From 新模型: make a newly deployed product selectable."""
+        from app.gui.view_builder import _reload_models
+
+        _reload_models(self)
 
     def _quick_accept_retrain_candidate(self, release: object) -> None:
         """Run quick acceptance on the auto candidate, then show its result."""
@@ -1092,6 +1138,7 @@ class DetectionSystemGUI(
         self.station_top_bar.set_language(self.current_language)
         self.engineering_settings_page.set_language(self.current_language)
         self.retraining_flow_page.set_language(self.current_language)
+        self.new_model_page.set_language(self.current_language)
         self.inspection_history_page.set_language(self.current_language)
         if self._training_workspace_page is not None:
             self._training_workspace_page.set_language(self.current_language)

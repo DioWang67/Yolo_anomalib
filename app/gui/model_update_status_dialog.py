@@ -215,6 +215,33 @@ class ModelUpdateJob:
     #: station's manifest is this job's; empty for older jobs.
     deployed_version: str = ""
     deployed_weight_sha256: str = ""
+    #: "retrain", or "new_model" for a model trained from scratch (新模型).
+    job_kind: str = "retrain"
+
+
+def _job_dirs(root: Path) -> list[Path]:
+    """Every operator job folder: retraining jobs, then each new-model job's.
+
+    A new-model job keeps its own data root under ``new_models/<job_id>`` so
+    its images never mix with the accumulated retraining set; its job folder
+    sits inside that root, and is listed here so progress, liveness and the
+    accept-and-go-live steps treat it like any other job.
+    """
+    roots = [root / ".operator_handoff" / "jobs"]
+    new_models = root / "new_models"
+    if new_models.is_dir():
+        roots.extend(
+            job_root / ".operator_handoff" / "jobs"
+            for job_root in sorted(new_models.iterdir())
+            if job_root.is_dir()
+        )
+    return [
+        job_dir
+        for jobs_root in roots
+        if jobs_root.is_dir()
+        for job_dir in jobs_root.iterdir()
+        if job_dir.is_dir()
+    ]
 
 
 def workflow_step_index(state: str, current_task: str = "") -> int:
@@ -242,14 +269,9 @@ def load_model_update_jobs(data_root: str | Path) -> list[ModelUpdateJob]:
         the ``invalid`` state instead of disappearing silently.
     """
     root = Path(data_root).expanduser().resolve()
-    jobs_root = root / ".operator_handoff" / "jobs"
-    if not jobs_root.is_dir():
-        return []
     hidden_job_ids = load_hidden_record_ids(root, "model_update_jobs")
     jobs: list[ModelUpdateJob] = []
-    for job_dir in jobs_root.iterdir():
-        if not job_dir.is_dir():
-            continue
+    for job_dir in _job_dirs(root):
         if (
             (job_dir / "workspace.json").is_file()
             and not (job_dir / "handoff.json").is_file()
@@ -342,6 +364,7 @@ def load_model_update_jobs(data_root: str | Path) -> list[ModelUpdateJob]:
                 ),
                 deployed_version=str(status.get("deployed_version") or "").strip(),
                 deployed_weight_sha256=_normalized_sha256(status.get("deployed_weight_sha256")),
+                job_kind=str(handoff.get("job_kind") or "retrain"),
             )
         )
     return sorted(

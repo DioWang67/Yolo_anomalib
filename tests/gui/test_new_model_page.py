@@ -1,0 +1,411 @@
+"""The 新模型 page: product and classes, images, labelling, training, result."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+pytest.importorskip("PyQt5", reason="PyQt5 is required for GUI tests")
+pytest.importorskip("pytestqt", reason="pytest-qt is required for GUI tests")
+pytestmark = pytest.mark.gui
+
+import app.gui.new_model_page as page_module  # noqa: E402
+from app.gui.model_update_status_dialog import load_model_update_jobs  # noqa: E402
+from app.gui.new_model_page import NewModelPage, NewModelSources  # noqa: E402
+from core.services.new_model_job import MIN_LABELLED_IMAGES  # noqa: E402
+
+CABLE1_CLASSES = ("Black", "Green", "Orange", "Red", "Yellow")
+
+
+class FakeProcess:
+    stdout = None  # nothing to drain: the test reports the close itself
+
+
+@pytest.fixture
+def sources(tmp_path):
+    for name in ("data", "models", "station_data", "inference"):
+        (tmp_path / name).mkdir()
+    launched = {"labelimg": [], "training": []}
+    built = NewModelSources(
+        training_data=tmp_path / "data",
+        models_dir=tmp_path / "models",
+        station_data=tmp_path / "station_data",
+        project_root=tmp_path / "inference",
+        list_scopes=lambda: [("Cable1", "A"), ("LED", "B")],
+        class_names_for=lambda product, area: CABLE1_CLASSES if product == "Cable1" else (),
+        launch_labelimg=lambda request: launched["labelimg"].append(request) or FakeProcess(),
+        launch_training=lambda handoff: launched["training"].append(handoff) or FakeProcess(),
+    )
+    built.launched = launched
+    return built
+
+
+@pytest.fixture
+def page(qtbot, sources):
+    widget = NewModelPage(language="zh")
+    qtbot.addWidget(widget)
+    widget.set_sources(sources)
+    return widget
+
+
+def _pictures(tmp_path: Path, count: int) -> list[Path]:
+    folder = tmp_path / "picked"
+    folder.mkdir(exist_ok=True)
+    paths = []
+    for index in range(count):
+        path = folder / f"shot_{index}.jpg"
+        path.write_bytes(f"pixels-{index}".encode())
+        paths.append(path)
+    return paths
+
+
+def _label_everything(page, line="0 0.5 0.5 0.2 0.2"):
+    job = page._job
+    for image in job.images():
+        (job.label_dir / f"{image.stem}.txt").write_text(line + "\n", encoding="utf-8")
+
+
+# -- step 1 ------------------------------------------------------------------------
+
+
+def test_an_existing_product_brings_its_classes_in_their_order(page):
+    assert page.existing_radio.isChecked()
+    assert page.classes_edit.text() == ", ".join(CABLE1_CLASSES)
+    assert not page.classes_edit.isEnabled(), "order is the class ID; it is not editable"
+    assert "Black、Green" in page.classes_note.text()
+
+
+def test_an_existing_product_with_unreadable_classes_asks_for_them(page):
+    page.scope_combo.setCurrentIndex(1)  # LED · B: no classes readable
+
+    assert page.classes_edit.isEnabled()
+    assert "讀不到" in page.classes_note.text()
+
+
+def test_a_new_product_is_typed_in(page):
+    page.new_radio.setChecked(True)
+
+    assert page.product_edit.isEnabled() and page.area_edit.isEnabled()
+    assert page.classes_edit.isEnabled()
+    assert not page.scope_combo.isEnabled()
+
+
+# -- step 2 ---------------------------------------------------------------------------
+
+
+def test_picking_images_starts_the_job_and_locks_its_identity(page, tmp_path):
+    page.new_radio.setChecked(True)
+    page.product_edit.setText("Widget")
+    page.classes_edit.setText("Red, Blue")
+
+    page.add_picked_images(_pictures(tmp_path, 3))
+
+    job = page._job
+    assert (job.product, job.area, job.class_names) == ("Widget", "A", ("Red", "Blue"))
+    assert job.existing_product is False
+    assert "3" in page.images_label.text()
+    assert not page.new_radio.isEnabled() and not page.product_edit.isEnabled()
+    assert page.pick_button.text() == "加入更多圖片…"
+    assert page.discard_button.isVisibleTo(page)
+
+
+def test_a_bad_product_name_is_explained_not_raised(page, tmp_path):
+    page.new_radio.setChecked(True)
+    page.product_edit.setText("a/b")
+    page.classes_edit.setText("Red")
+
+    page.add_picked_images(_pictures(tmp_path, 1))
+
+    assert page._job is None
+    assert "產品名稱" in page.feedback_label.text()
+
+
+def test_nothing_is_written_without_engineering_access(page, sources, tmp_path):
+    sources.is_authorized = lambda: False
+
+    page.add_picked_images(_pictures(tmp_path, 1))
+
+    assert page._job is None
+    assert not (sources.training_data / "new_models").exists()
+
+
+def test_a_draft_is_picked_up_again_after_reopening(page, sources, tmp_path, qtbot):
+    page.add_picked_images(_pictures(tmp_path, 2))
+    job_id = page._job.job_id
+
+    again = NewModelPage(language="zh")
+    qtbot.addWidget(again)
+    again.set_sources(sources)
+
+    assert again._job.job_id == job_id
+    assert again._job.existing_product is True
+
+
+# -- step 3 ------------------------------------------------------------------------------
+
+
+def test_labelling_opens_labelimg_on_the_job_and_recounts_when_it_closes(page, sources, tmp_path):
+    page.add_picked_images(_pictures(tmp_path, 3))
+
+    page.label_button.click()
+
+    (request,) = sources.launched["labelimg"]
+    assert json.loads(Path(request).read_text(encoding="utf-8"))["classes"] == list(CABLE1_CLASSES)
+    assert not page.label_button.isEnabled()
+    assert "標註中" in page.label_progress_label.text()
+
+    _label_everything(page)
+    page._on_labelimg_closed(0)
+
+    assert page.label_button.isEnabled()
+    assert page.label_progress_label.text().startswith("已標註 3 / 3 張")
+
+
+def test_label_problems_are_listed_and_block_training(page, tmp_path):
+    page.add_picked_images(_pictures(tmp_path, MIN_LABELLED_IMAGES))
+    _label_everything(page, "7 0.5 0.5 0.2 0.2")
+
+    page._recount()
+    page._render()
+
+    assert page.problems_label.isVisibleTo(page)
+    assert "類別編號 7" in page.problems_label.text()
+    assert not page.train_button.isEnabled()
+
+
+def test_labelimg_ending_badly_says_so(page, tmp_path):
+    page.add_picked_images(_pictures(tmp_path, 1))
+    page.label_button.click()
+    page._on_labelimg_line("ERROR: LabelImg is not available in this environment.")
+
+    page._on_labelimg_closed(3)
+
+    assert "LabelImg is not available" in page.feedback_label.text()
+
+
+# -- step 4 --------------------------------------------------------------------------------
+
+
+def test_training_waits_for_enough_labelled_images(page, tmp_path):
+    page.add_picked_images(_pictures(tmp_path, MIN_LABELLED_IMAGES - 1))
+    _label_everything(page)
+    page._recount()
+    page._render()
+
+    assert not page.train_button.isEnabled()
+    assert str(MIN_LABELLED_IMAGES) in page.minimum_label.text()
+
+
+def test_training_submits_the_job_and_starts_the_worker(page, sources, tmp_path, monkeypatch):
+    monkeypatch.setattr(NewModelPage, "_confirm", lambda self, *a: True)
+    page.add_picked_images(_pictures(tmp_path, MIN_LABELLED_IMAGES))
+    _label_everything(page)
+    page._recount()
+    page._render()
+    page.epochs_spin.setValue(150)
+
+    page.train_button.click()
+
+    (handoff,) = sources.launched["training"]
+    payload = json.loads(Path(handoff).read_text(encoding="utf-8"))
+    assert payload["job_kind"] == "new_model"
+    assert payload["training_options"]["epochs"] == 150
+    assert page._job is None, "a submitted job is no longer a draft"
+    assert "Cable1 · A" in page.status_label.text() and "排隊中" in page.status_label.text()
+
+
+def test_a_cancelled_confirmation_submits_nothing(page, sources, tmp_path, monkeypatch):
+    monkeypatch.setattr(NewModelPage, "_confirm", lambda self, *a: False)
+    page.add_picked_images(_pictures(tmp_path, MIN_LABELLED_IMAGES))
+    _label_everything(page)
+    page._recount()
+    page._render()
+
+    page.train_button.click()
+
+    assert sources.launched["training"] == []
+    assert not page._job.submitted
+
+
+def _submit(page, tmp_path, monkeypatch, *, new_product: bool):
+    monkeypatch.setattr(NewModelPage, "_confirm", lambda self, *a: True)
+    if new_product:
+        page.new_radio.setChecked(True)
+        page.product_edit.setText("Widget")
+        page.classes_edit.setText("Red, Blue")
+    page.add_picked_images(_pictures(tmp_path, MIN_LABELLED_IMAGES))
+    job = page._job
+    _label_everything(page)
+    page._recount()
+    page._render()
+    page.train_button.click()
+    return job
+
+
+def _finish(page, job, **status):
+    payload = json.loads(job.status_path.read_text(encoding="utf-8"))
+    payload.update(status)
+    job.status_path.write_text(json.dumps(payload), encoding="utf-8")
+    page._refresh_submitted()
+
+
+def test_an_existing_products_new_model_goes_on_to_acceptance(page, tmp_path, monkeypatch):
+    job = _submit(page, tmp_path, monkeypatch, new_product=False)
+    spy = Mock()
+    page.retraining_requested.connect(spy)
+
+    _finish(page, job, state="deployed", progress=100)
+
+    assert "模型補訓" in page.status_label.text()
+    assert page.go_retraining_button.isVisibleTo(page)
+    assert not page.reload_button.isVisibleTo(page)
+    page.go_retraining_button.click()
+    spy.assert_called_once()
+
+
+def test_a_new_product_is_live_after_a_model_reload(page, tmp_path, monkeypatch):
+    job = _submit(page, tmp_path, monkeypatch, new_product=True)
+
+    _finish(page, job, state="deployed", progress=100)
+
+    assert "重新載入模型" in page.status_label.text()
+    assert page.reload_button.isVisibleTo(page)
+    spy = Mock()
+    page.models_reload_requested.connect(spy)
+
+    page.reload_button.click()
+
+    spy.assert_called_once()
+    assert not page.reload_button.isVisibleTo(page), "done once; the card says so"
+    assert "已重新載入" in page.status_label.text()
+
+
+def test_a_failed_job_shows_why(page, tmp_path, monkeypatch):
+    job = _submit(page, tmp_path, monkeypatch, new_product=True)
+
+    _finish(page, job, state="failed", error="gate failed: recall 0.71 < 0.90")
+
+    assert "recall 0.71" in page.status_label.text()
+
+
+# -- shared progress views -------------------------------------------------------------------
+
+
+def test_new_model_jobs_appear_in_the_shared_progress_list(page, sources, tmp_path, monkeypatch):
+    """模型補訓 and 模型更新進度 read this list; a new-model job must be in it."""
+    job = _submit(page, tmp_path, monkeypatch, new_product=False)
+
+    jobs = load_model_update_jobs(sources.training_data)
+
+    assert [(item.job_id, item.job_kind) for item in jobs] == [(job.job_id, "new_model")]
+
+
+def test_the_page_reads_in_english(page):
+    page.set_language("en")
+
+    assert page.train_button.text() == "Start training"
+    assert page.step_titles[0].text() == "1. Product and classes"
+
+
+# -- what the sandbox walkthrough found ------------------------------------------------------
+
+
+def test_a_worker_that_died_mid_training_reads_as_failed_and_can_resume(page, sources, tmp_path, monkeypatch):
+    """Regression: read raw, a crashed worker left the page on 訓練中 forever."""
+    job = _submit(page, tmp_path, monkeypatch, new_product=True)
+    _finish(page, job, state="training", progress=40, training_process_id=999_999,
+            training_process_host="this-host", heartbeat_at="2026-12-01T03:11:18+00:00")
+    monkeypatch.setattr("app.gui.model_update_status_dialog.is_process_active", lambda pid, host: False)
+
+    page._refresh_submitted()
+
+    assert page._submitted.state == "failed"
+    assert page.retry_button.isVisibleTo(page)
+    assert "worker.log" in page.status_label.text()
+    page.retry_button.click()
+    assert sources.launched["training"] == [job.handoff_path, job.handoff_path]
+    # The new worker has not written yet: the page must not flip straight back to failed.
+    assert page._submitted.state == "queued"
+    assert "重新啟動" in page.status_label.text()
+    assert not page.retry_button.isVisibleTo(page)
+
+
+def test_only_one_new_model_trains_at_a_time(page, tmp_path, monkeypatch):
+    _submit(page, tmp_path, monkeypatch, new_product=True)
+
+    assert not page.pick_button.isEnabled()
+    assert "訓練中" in page.images_label.text() or "完成後" in page.images_label.text()
+
+
+def test_the_form_is_cleared_after_submitting(page, tmp_path, monkeypatch):
+    _submit(page, tmp_path, monkeypatch, new_product=True)
+
+    assert page.existing_radio.isChecked()
+    assert page.product_edit.text() == ""
+
+
+def test_the_training_workers_output_is_kept_beside_the_job(page, sources, tmp_path, monkeypatch, qtbot):
+    """A native crash leaves no traceback; the worker's own output is the record."""
+
+    class TalkingProcess:
+        stdout = iter(["Epoch 1/20\n", "segfault?\n"])
+
+        def wait(self):
+            return 3221225477
+
+    sources.launch_training = lambda handoff: TalkingProcess()
+    job = _submit(page, tmp_path, monkeypatch, new_product=True)
+    log = job.job_dir / "worker.log"
+
+    qtbot.waitUntil(lambda: log.is_file() and "exited with code" in log.read_text(encoding="utf-8"), timeout=5000)
+    assert "Epoch 1/20" in log.read_text(encoding="utf-8")
+
+
+def test_starting_labelling_again_clears_the_previous_error(page, tmp_path):
+    page.add_picked_images(_pictures(tmp_path, 1))
+    page.label_button.click()
+    page._on_labelimg_line("ModuleNotFoundError: No module named 'lxml'")
+    page._on_labelimg_closed(1)
+    assert page.feedback_label.isVisibleTo(page)
+
+    page.label_button.click()
+
+    assert not page.feedback_label.isVisibleTo(page)
+
+
+def test_confirmations_use_the_pages_language(page, monkeypatch):
+    seen = {}
+
+    def fake_exec(box):
+        seen["buttons"] = [button.text() for button in box.buttons()]
+        return 0
+
+    monkeypatch.setattr(page_module.QMessageBox, "exec_", fake_exec)
+    page._confirm("t", "x", "開始訓練")
+
+    assert sorted(seen["buttons"]) == sorted(["開始訓練", "取消"])
+
+
+def test_the_remaining_time_is_estimated_from_this_runs_pace(page, tmp_path, monkeypatch):
+    """A CPU-only station takes minutes per epoch; say how long, measured."""
+    job = _submit(page, tmp_path, monkeypatch, new_product=True)
+    _finish(page, job, state="training", progress=45, message="模型訓練中：Epoch 3/20")
+    first = page._submitted
+    page._epoch_marks[job.job_id] = (3, 1000.0)
+
+    _finish(page, job, state="training", progress=50, message="模型訓練中：Epoch 5/20")
+    text = page._remaining_text(page._submitted, now=1000.0 + 2 * 270)
+
+    assert first is not None
+    # 270 s per epoch, epochs 5..20 still to run: 16 x 270 s = 72 min.
+    assert text == "，預估還要約 72 分鐘"
+
+
+def test_no_estimate_before_two_epochs_are_seen(page, tmp_path, monkeypatch):
+    job = _submit(page, tmp_path, monkeypatch, new_product=True)
+    _finish(page, job, state="training", progress=45, message="模型訓練中：Epoch 3/20")
+
+    assert page._remaining_text(page._submitted) == ""

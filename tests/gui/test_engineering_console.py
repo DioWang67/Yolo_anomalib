@@ -30,24 +30,27 @@ def test_side_navigation_replaces_the_tab_strip(gui) -> None:
 
     assert tabs.tabBar().isHidden()
     assert [button.text() for button in page.nav_buttons] == [tabs.tabText(i) for i in range(tabs.count())]
-    assert [button.text() for button in page.nav_buttons] == ["版本與上線", "模型補訓", "設備與系統", "一般與安全"]
+    assert [button.text() for button in page.nav_buttons] == [
+        "版本與上線", "模型補訓", "新模型", "設備與系統", "一般與安全"
+    ]
 
-    page.nav_buttons[2].click()
+    page.nav_buttons[3].click()
 
-    assert tabs.currentIndex() == 2
-    assert [button.isChecked() for button in page.nav_buttons] == [False, False, True, False]
+    assert tabs.currentWidget() is gui.control_panel.equipment_workspace
+    assert [button.isChecked() for button in page.nav_buttons] == [False, False, False, True, False]
 
 
 def test_programmatic_page_changes_move_the_highlight(gui) -> None:
-    gui.control_panel.engineering_tabs.setCurrentIndex(3)
+    gui.control_panel.engineering_tabs.setCurrentIndex(4)
 
-    assert gui.engineering_settings_page.nav_buttons[3].isChecked()
+    assert gui.engineering_settings_page.nav_buttons[4].isChecked()
 
 
 def test_navigation_follows_the_language(gui) -> None:
     gui.apply_language("en")
 
-    assert gui.engineering_settings_page.nav_buttons[3].text() == "General & Security"
+    assert gui.engineering_settings_page.nav_buttons[2].text() == "New Model"
+    assert gui.engineering_settings_page.nav_buttons[4].text() == "General & Security"
 
 
 def test_calibration_preview_lives_in_the_calibration_it_serves(gui) -> None:
@@ -69,7 +72,7 @@ def test_rarely_changed_settings_have_their_own_page(gui) -> None:
 
 def test_action_buttons_are_not_stretched_across_the_page(gui, qtbot) -> None:
     panel = gui.control_panel
-    panel.engineering_tabs.setCurrentIndex(2)
+    panel.engineering_tabs.setCurrentWidget(panel.equipment_workspace)
     gui.resize(1920, 1080)
     gui.show()
     qtbot.waitExposed(gui)

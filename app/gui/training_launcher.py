@@ -137,6 +137,50 @@ def launch_training_workbench(*, training_root: str | Path) -> subprocess.Popen[
     return process
 
 
+def launch_labelimg(
+    *,
+    training_root: str | Path,
+    request_path: str | Path,
+) -> subprocess.Popen[str]:
+    """Open LabelImg on a new-model job's images, through the training launcher.
+
+    LabelImg is vendored in the training project and runs on its Python, so
+    the launcher's ``--label`` resolves the environment exactly as it does for
+    training. The request file names the folders and the ordered classes
+    (``picture_tool.annotate``). The returned process ends when LabelImg
+    closes, which is how the 新模型 page knows to re-count the labels.
+
+    Raises:
+        TrainingLaunchError: If the launcher or request is missing, or the
+            process could not be started.
+    """
+    root = Path(training_root).expanduser().resolve()
+    launcher = root / LAUNCHER_NAME
+    if not launcher.is_file():
+        raise TrainingLaunchError(f"Training launcher not found: {launcher}")
+    request = Path(request_path).expanduser().resolve()
+    if not request.is_file():
+        raise TrainingLaunchError(f"Annotation request not found: {request}")
+    try:
+        process = subprocess.Popen(
+            [str(launcher), "--label", str(request)],
+            cwd=str(root),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            creationflags=CREATE_NO_WINDOW,
+        )
+    except OSError as exc:
+        raise TrainingLaunchError(f"Failed to start LabelImg: {exc}") from exc
+
+    logger.info("LabelImg started (pid %s) for %s", process.pid, request)
+    return process
+
+
 class WorkerOutputReader(QThread):
     """Stream a child process's merged output without blocking the GUI.
 

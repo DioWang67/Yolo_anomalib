@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- 新模型 page in the engineering console: train a model from scratch on images
+  picked from disk, without opening the training project's own window. Pick an
+  existing product (its ordered classes are read from the deployed ONNX model)
+  or type a new one, add images, label them in LabelImg (opened through the
+  training launcher's new `--label`), and submit once at least 20 images are
+  labelled. The job is a `new_model` operator job kept under
+  `new_models/<job_id>/`, apart from the accumulated retraining data, and shows
+  up in 模型補訓 and the progress view like any other job. An existing product's
+  new model is accepted and put live from 模型補訓; a new product is selectable
+  after reloading models. The page reads job state through the shared job list,
+  so a worker that died reads as failed (with 重新開始訓練, which resumes the
+  checkpoint) rather than 訓練中 forever; keeps the worker's output in
+  `worker.log` beside the job; estimates the remaining time from this run's
+  epoch pace; and allows one new-model job at a time (`app/gui/new_model_page.py`,
+  `core/services/new_model_job.py`, `core/services/model_class_names.py`).
 - 開線校正: the light is no longer calibrated by itself at startup. On
   2026-11-30 the exposure loop ran at camera-ready on whichever board was in
   the fixture; a darker board set 25088 us and the normal board then failed on

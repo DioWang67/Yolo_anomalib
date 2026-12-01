@@ -1109,10 +1109,13 @@ class ControlPanel(QGroupBox):
         self.engineering_tabs = QTabWidget()
         self.version_workspace = QWidget()
         self.improvement_workspace = QWidget()
+        self.new_model_workspace = QWidget()
         self.equipment_workspace = QWidget()
         self.system_workspace = QWidget()
         self.engineering_tabs.addTab(self.version_workspace, "版本與上線")
         self.engineering_tabs.addTab(self.improvement_workspace, "模型補訓")
+        # Beside retraining: the other way to get a model, from scratch.
+        self.engineering_tabs.addTab(self.new_model_workspace, "新模型")
         self.engineering_tabs.addTab(self.equipment_workspace, "設備與系統")
         # Language, model type and PIN: set once, so off the equipment page.
         self.engineering_tabs.addTab(self.system_workspace, "一般與安全")
@@ -1125,6 +1128,8 @@ class ControlPanel(QGroupBox):
         improvement_layout.setContentsMargins(14, 14, 14, 14)
         improvement_layout.setSpacing(12)
         self.improvement_layout = improvement_layout
+        self.new_model_layout = QVBoxLayout(self.new_model_workspace)
+        self.new_model_layout.setContentsMargins(14, 14, 14, 14)
         equipment_layout = QGridLayout(self.equipment_workspace)
         equipment_layout.setContentsMargins(14, 14, 14, 14)
         equipment_layout.setHorizontalSpacing(16)
@@ -1762,6 +1767,14 @@ class ControlPanel(QGroupBox):
         """
         self._calib_layout.insertWidget(0, preview)
 
+    def install_new_model_page(self, page: QWidget) -> None:
+        """Put the train-from-scratch page in the 新模型 tab."""
+        self.new_model_layout.addWidget(page, 1)
+        self._new_model_page = page
+
+    def show_retraining_tab(self) -> None:
+        self.engineering_tabs.setCurrentWidget(self.improvement_workspace)
+
     def install_retraining_flow(self, page: QWidget) -> None:
         """Put the step-by-step retraining page in the 模型補訓 tab.
 
@@ -1822,18 +1835,17 @@ class ControlPanel(QGroupBox):
         self.area_label.setText(tr(self._language, "area"))
         self.model_label.setText(tr(self._language, "model"))
         zh = self._language.lower().startswith("zh")
-        self.engineering_tabs.setTabText(
-            0, "版本與上線" if zh else "Versions & Deployment"
-        )
-        self.engineering_tabs.setTabText(
-            1, "模型補訓" if zh else "Retraining"
-        )
-        self.engineering_tabs.setTabText(
-            2, "設備與系統" if zh else "Equipment & System"
-        )
-        self.engineering_tabs.setTabText(
-            3, "一般與安全" if zh else "General & Security"
-        )
+        # By page, not by position: inserting a page must not rename the rest.
+        for workspace, zh_title, en_title in (
+            (self.version_workspace, "版本與上線", "Versions & Deployment"),
+            (self.improvement_workspace, "模型補訓", "Retraining"),
+            (self.new_model_workspace, "新模型", "New Model"),
+            (self.equipment_workspace, "設備與系統", "Equipment & System"),
+            (self.system_workspace, "一般與安全", "General & Security"),
+        ):
+            self.engineering_tabs.setTabText(
+                self.engineering_tabs.indexOf(workspace), zh_title if zh else en_title
+            )
         self.debug_group.setTitle(
             "檢測組合管理" if zh else "Inspection Combination Management"
         )
