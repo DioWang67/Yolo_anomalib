@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
@@ -96,7 +96,10 @@ def short_source_name(source: object) -> str:
     under an id-named folder, so the folder's first characters are what tells
     two rows apart. Model files carry their own version in the file name.
     """
-    path = Path(str(source or ""))
+    # Station records hold Windows paths; PureWindowsPath splits on both
+    # separators on any OS, where Path on Linux kept the whole string as one
+    # name and the table showed it unshortened.
+    path = PureWindowsPath(str(source or ""))
     if not path.name:
         return ""
     if path.name.lower() in _GENERIC_ARTIFACT_NAMES and path.parent.name:
