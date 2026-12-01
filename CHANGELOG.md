@@ -48,6 +48,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot be read, the view says it cannot confirm and never claims "live".
 
 ### Changed
+- Verifying with saved images no longer goes through the engineering console.
+  With no camera in use the start button reads 選擇圖片並檢測: it opens the
+  system file dialog (several images at once, last folder remembered for the
+  session) and inspects the first; each further press, or Space, inspects
+  the next (`檢測下一張（2 / 12）`). A strip above the button names the image
+  and steps back or forward with ◀ / ▶; images or a folder dropped on the
+  window are inspected the same way. The line-start chip is hidden then, as
+  saved images need no calibration (`app/gui/image_queue.py`,
+  `app/gui/panels/image_source_bar.py`).
 - The inspection screen is laid out for the operator. A top bar carries one
   product selector (`Cable1 · A`), the release the line actually runs with a
   badge when it is not fully approved (`風險接受`, `有限試跑`), the camera /

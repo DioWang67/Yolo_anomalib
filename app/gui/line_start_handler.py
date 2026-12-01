@@ -301,7 +301,10 @@ class LineStartHandlerMixin:
             blocks = self._line_start_blocks_inspection()
             bar = getattr(self, "station_top_bar", None)
             if bar is not None:
-                bar.set_line_start(line_start_chip(status, language))
+                # Inspecting saved images involves no exposure: nothing to calibrate.
+                camera_input = getattr(self, "use_camera_chk", None)
+                camera_in_use = camera_input is not None and camera_input.isChecked()
+                bar.set_line_start(line_start_chip(status, language) if camera_in_use else None)
             panel = getattr(self, "info_panel", None)
             if panel is not None:
                 panel.set_idle_hint_override(tr(language, "line_start_idle_hint") if blocks else None)

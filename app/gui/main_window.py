@@ -86,6 +86,12 @@ from app.gui.color_preflight_handler import (  # noqa: E402
 from app.gui.controller import DetectionController  # noqa: E402
 from app.gui.engineering_settings_page import EngineeringSettingsPage  # noqa: E402
 from app.gui.i18n import normalize_language, tr  # noqa: E402
+from app.gui.image_queue import (  # noqa: E402
+    ImageQueue,
+    expand_dropped,
+    source_text,
+    start_button_text,
+)
 from app.gui.inspection_history_page import InspectionHistoryPage  # noqa: E402
 from app.gui.inspection_release_presentation import (  # noqa: E402
     format_component_summary,
@@ -99,6 +105,7 @@ from app.gui.model_config_dialog import ModelConfigDialog  # noqa: E402
 from app.gui.new_model_page import NewModelPage, NewModelSources  # noqa: E402
 from app.gui.panels.control_panel import ControlPanel  # noqa: E402
 from app.gui.panels.image_panel import ImagePanel  # noqa: E402
+from app.gui.panels.image_source_bar import ImageSourceBar  # noqa: E402
 from app.gui.panels.info_panel import InfoPanel  # noqa: E402
 from app.gui.panels.top_bar import StationTopBar  # noqa: E402
 from app.gui.preferences import PreferencesManager  # noqa: E402
@@ -173,6 +180,9 @@ class DetectionSystemGUI(
         self.current_result: DetectionResult | None = None
         self.selected_image_path = None
         self.model_loader = None
+        # Image mode (no camera): the picked photos and the folder they came from.
+        self._image_queue = ImageQueue()
+        self._last_image_dir = ""
         self.use_camera_chk = None
         self.reconnect_camera_btn = None
         self.disconnect_camera_btn = None
@@ -370,6 +380,13 @@ class DetectionSystemGUI(
             self.control_panel.start_btn,
             self.control_panel.auto_mode_chk,
         )
+        self.image_source_bar = ImageSourceBar(self.info_panel)
+        self.image_source_bar.previous_requested.connect(lambda: self._step_image(-1))
+        self.image_source_bar.next_requested.connect(lambda: self._step_image(1))
+        self.image_source_bar.pick_requested.connect(self.pick_image)
+        self.info_panel.install_source_bar(self.image_source_bar)
+        # Photos or a folder dropped anywhere on the window are inspected.
+        self.setAcceptDrops(True)
         self.station_top_bar.install_navigation(
             self.control_panel.inspection_history_btn,
             self.control_panel.engineering_toggle_btn,
@@ -1148,6 +1165,8 @@ class DetectionSystemGUI(
         if dialog is not None:
             dialog.set_language(self.current_language)
         self._refresh_line_start_ui()
+        self.image_source_bar.set_language(self.current_language)
+        self._refresh_image_source_ui()
         if self.camera_status_indicator is not None:
             self.camera_status_indicator.set_language(self.current_language)
         if self.system_version_label is not None:
@@ -1382,6 +1401,7 @@ class DetectionSystemGUI(
         # the header is re-synced here rather than at each entry point.
         self._sync_station_header()
         self._refresh_line_start_ui()
+        self._refresh_image_source_ui()
 
 
     def _run_single_shot(self, frame, product, area, inference_type, run_generation):
@@ -2139,6 +2159,17 @@ class DetectionSystemGUI(
             self.statusBar().showMessage(self._line_start_gate_message())
             self._refresh_line_start_ui()
             return
+        if not golden_sample and self._in_image_mode() and not self.auto_mode_chk.isChecked():
+            # Image mode: the button picks images when none are left, and
+            # otherwise inspects the next one --- no separate choose step.
+            queue, path = self._image_queue.next_to_inspect()
+            if path is None:
+                self.pick_image()
+                return
+            self._image_queue = queue.mark_inspected()
+            self.selected_image_path = str(path)
+            self.image_path_label.setText(path.name)
+            self._refresh_image_source_ui()
         product = self.product_combo.currentText()
         area = self.area_combo.currentText()
         inference_type = self.inference_combo.currentText()
@@ -2383,30 +2414,85 @@ class DetectionSystemGUI(
             )
 
     def pick_image(self):
-        """Select an image file."""
-        options = QFileDialog.Options()
-        options |= QFileDialog.DontUseNativeDialog
-        fname, _ = QFileDialog.getOpenFileName(
+        """Choose one or more images and inspect the first of them.
+
+        The system's own dialog (multi-select, thumbnails, the last folder
+        remembered for the session) rather than Qt's: verifying with photos
+        is usually a batch, and picking one at a time was the slow part.
+        """
+        files, _ = QFileDialog.getOpenFileNames(
             self,
             self._t("select_image_title"),
-            "",
+            self._last_image_dir,
             "Images (*.png *.jpg *.jpeg *.bmp)",
-            options=options,
         )
-        if not fname:
+        if files:
+            self._load_image_queue(files)
+
+    # ------------------------------------------------------------------
+    # Image mode (no camera)
+    # ------------------------------------------------------------------
+    def _in_image_mode(self) -> bool:
+        camera_input = getattr(self, "use_camera_chk", None)
+        return camera_input is not None and not camera_input.isChecked()
+
+    def _load_image_queue(self, files) -> None:
+        """Make these the images to inspect, and inspect the first one now."""
+        queue = ImageQueue.of(files)
+        if not queue.paths:
+            self.statusBar().showMessage(self._t("image_mode_no_images"))
             return
-        self.selected_image_path = fname
+        self._image_queue = queue
+        self._last_image_dir = str(queue.paths[0].parent)
         self._set_camera_status("image_mode")
-        self.image_path_label.setText(os.path.basename(fname))
-        try:
-            self.original_image.set_image(fname)
-        except (OSError, RuntimeError, ValueError) as exc:
-            self._logger.error("Selected image could not be displayed: %s", exc)
-            QMessageBox.warning(
-                self,
-                self._t("load_error_title"),
-                str(exc),
-            )
+        self._refresh_image_source_ui()
+        if self.start_btn.isEnabled():
+            self.start_detection()
+
+    def _step_image(self, delta: int) -> None:
+        """◀ / ▶: move through the picked images, inspecting the one landed on."""
+        if self.is_detection_running():
+            return
+        self._image_queue = self._image_queue.step(delta)
+        if self.start_btn.isEnabled():
+            self.start_detection()
+        else:
+            self._refresh_image_source_ui()
+
+    def _refresh_image_source_ui(self) -> None:
+        """The strip and the start button say what the next press does."""
+        bar = getattr(self, "image_source_bar", None)
+        if bar is None:
+            return
+        if not self._in_image_mode():
+            bar.hide()
+            self.start_btn.setText(tr(self.current_language, "start"))
+            return
+        queue = self._image_queue
+        bar.show_source(
+            source_text(queue, self.current_language),
+            has_previous=queue.has_previous,
+            has_next=queue.has_next,
+            busy=self.is_detection_running(),
+        )
+        self.start_btn.setText(start_button_text(queue, self.current_language))
+
+    def dragEnterEvent(self, event):  # noqa: N802 - Qt override
+        if self._in_image_mode() and event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):  # noqa: N802 - Qt override
+        if not self._in_image_mode() or self.is_detection_running():
+            event.ignore()
+            return
+        files = expand_dropped(url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile())
+        event.acceptProposedAction()
+        if files:
+            self._load_image_queue(files)
+        else:
+            self.statusBar().showMessage(self._t("image_mode_no_images"))
 
     def open_config(self):
         """Open a config file."""

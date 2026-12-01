@@ -200,6 +200,10 @@ class InfoPanel(QWidget):
         if str(self.big_status_label.status).upper() not in _RESULT_STATUSES:
             self._on_lamp_status_changed(self.big_status_label.status)
 
+    def install_source_bar(self, bar: QWidget) -> None:
+        """Place the image-mode strip directly above the start button."""
+        self._action_layout.insertWidget(0, bar)
+
     def install_actions(self, start_button: QPushButton, auto_switch: QWidget) -> None:
         """Place the primary action and the auto-trigger switch in the column."""
         self._start_button = start_button
