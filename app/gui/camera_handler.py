@@ -13,9 +13,10 @@ class CameraHandlerMixin:
     """Camera control methods extracted from DetectionSystemGUI.
 
     Connecting or dropping the camera also ends the session exposure measured
-    against the old one, so the host must supply
+    against the old one, and with it the line start, so the host must supply
     ``AutoCalibrationHandlerMixin``'s
-    ``_reset_autocalibration_for_camera_change`` and ``_maybe_autocalibrate``.
+    ``_reset_autocalibration_for_camera_change`` and ``LineStartHandlerMixin``'s
+    ``_station_context_changed`` and ``_line_start_blocks_inspection``.
     """
 
     def _t(self, key: str, **kwargs: object) -> str:
@@ -151,7 +152,7 @@ class CameraHandlerMixin:
                 )
         self._camera_check_ts = 0
         self.update_camera_controls()
-        self._maybe_autocalibrate("camera_reconnect")
+        self._station_context_changed("camera_reconnect")
 
     def handle_disconnect_camera(self) -> None:
         """Allow the operator to disconnect the camera manually."""
@@ -277,6 +278,12 @@ class CameraHandlerMixin:
         if reply == QMessageBox.Yes:
             self.handle_reconnect_camera()
             if self.controller.has_system() and self.controller.is_camera_connected():
+                if self._line_start_blocks_inspection():
+                    # A new camera session: its exposure was never fitted to
+                    # the golden sample, so production waits for 開線校正.
+                    self.log_message(self._t("line_start_blocks_start"))
+                    self.update_start_enabled()
+                    return
                 self.log_message(self._t("camera_restarted"))
                 self.start_detection()
             else:

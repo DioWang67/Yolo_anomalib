@@ -1,4 +1,4 @@
-"""Re-deriving the exposure when nobody asked, because the light moved.
+"""Re-deriving the exposure at line start, because the light moved.
 
 This station is lit by daylight and room fluorescents, so the exposure that
 was right yesterday is wrong today. Measured on Cable1/A over one working
@@ -6,6 +6,13 @@ day: 20149 us at 15:30, 22006 us at 16:02 --- 9.2% in half an hour. The
 operator's workaround was to open 光源校正 and run it by hand after every
 restart. Nothing was failing to persist; the light had genuinely changed.
 This runs the same loop for them.
+
+**It runs when the operator confirms the golden sample, not at camera-ready.**
+The loop drives the whole frame's mean brightness to the target, so it fits
+whatever board is in the fixture: on 2026-11-30 a darker board set 25088 us at
+startup and the normal board then failed on Green. It now runs from the
+開線校正 window, after the operator has confirmed the product and said its
+golden sample is in place --- see :mod:`app.gui.line_start_state`.
 
 **It moves brightness, not colour.** Over that day's pre-shift checks the
 error decomposed into 28.9 of lightness against 262.3 of chroma --- nine
@@ -29,8 +36,6 @@ module deciding how bright a station it has never seen ought to be.
 from __future__ import annotations
 
 from typing import NamedTuple
-
-from PyQt5.QtCore import QTimer
 
 from app.gui.calibration_dialog import AutoCalibrateWorker
 from app.gui.i18n import tr
@@ -62,10 +67,6 @@ class CalibrationStatus(NamedTuple):
     target_luma: float | None = None
     tolerance: float | None = None
 
-#: Long enough to swallow the product -> area -> inference cascade, which
-#: fires three scope changes for one operator action, short enough that the
-#: loop is over before anyone reaches for 開始檢測.
-_AUTOCALIB_DEBOUNCE_MS = 400
 
 #: The loop is bounded at 20 iterations of roughly 0.2s, so this is slack
 #: over the worst case rather than a guess.
@@ -73,7 +74,7 @@ _AUTOCALIB_SHUTDOWN_WAIT_MS = 5000
 
 
 class AutoCalibrationHandlerMixin:
-    """Run the illumination loop at camera-ready and on station switch.
+    """Run the illumination loop on request, and drop it when it stops applying.
 
     Relies on ``DetectionSystemGUI`` host attributes: ``controller``, the
     product/area/inference combos, ``statusBar``, ``log_message``,
@@ -82,10 +83,9 @@ class AutoCalibrationHandlerMixin:
     :meth:`_existing_calibration`, and ``LightHandlerMixin`` for the LED
     keepalive.
 
-    Every entry point is written so that failing is quiet. This runs without
-    anybody asking for it, so it may never raise into a Qt slot, never open a
-    modal, and never stop the station from being used: when it cannot run, or
-    does not converge, the station is left exactly as it behaves today.
+    Every entry point is written so that failing is quiet: it may never raise
+    into a Qt slot or open a modal. When it cannot run, or does not converge,
+    the configured exposure stays in force and the caller is told why.
     """
 
     def _t(self, key: str, **kwargs: object) -> str:  # pragma: no cover - trivial
@@ -93,32 +93,7 @@ class AutoCalibrationHandlerMixin:
         return text.format(**kwargs) if kwargs else text
 
     # ------------------------------------------------------------------
-    # Entry point
-    # ------------------------------------------------------------------
-    def _maybe_autocalibrate(self, reason: str = "") -> None:
-        """Ask for a calibration; the guards decide whether one happens.
-
-        Called from two independent async callbacks --- the camera finishing
-        initialisation and the station combos being filled --- which can
-        arrive in either order and neither of which is sufficient alone. Made
-        idempotent and self-guarding rather than sequenced, so whichever
-        arrives second is the one that runs.
-        """
-        try:
-            timer = getattr(self, "_autocalib_timer", None)
-            if timer is None:
-                timer = QTimer(self)
-                timer.setSingleShot(True)
-                timer.timeout.connect(self._run_scheduled_autocalibration)
-                self._autocalib_timer = timer
-            self._autocalib_reason = reason
-            # Re-arming an armed timer is what collapses the cascade.
-            timer.start(_AUTOCALIB_DEBOUNCE_MS)
-        except Exception as exc:  # noqa: BLE001 - never raise into a Qt slot
-            self._logger.debug("Auto-calibration could not be scheduled: %s", exc)
-
-    # ------------------------------------------------------------------
-    # Guards
+    # Entry points
     # ------------------------------------------------------------------
     def _current_calibration_scope(self) -> tuple[str, str, str] | None:
         """The selected station, or None while the combos are still empty."""
@@ -129,53 +104,62 @@ class AutoCalibrationHandlerMixin:
             return None
         return calibration_scope(product, area, inference_type)
 
-    def _run_scheduled_autocalibration(self) -> None:
+    def _calibrate_exposure(self, scope, on_done) -> None:
+        """Run the loop for ``scope`` now; report through ``on_done(ok, detail)``.
+
+        ``on_done`` is called exactly once, on the GUI thread, after the worker
+        has released the camera --- so a caller can start an inspection from
+        it. A station with no recorded target reports success at once: there
+        is nothing to calibrate, and the configured exposure is the answer.
+        """
+
+        def report(ok: bool, detail: str) -> None:
+            try:
+                on_done(ok, detail)
+            except Exception as exc:  # noqa: BLE001 - never raise into a Qt slot
+                self._logger.exception("Calibration callback failed: %s", exc)
+
         try:
-            self._run_scheduled_autocalibration_guarded()
+            scope = calibration_scope(*scope)
+            if getattr(self, "_autocalib_worker", None) is not None:
+                report(False, self._t("autocalib_busy"))
+                return
+            if getattr(self, "_closing", False) or self.is_detection_running():
+                report(False, self._t("autocalib_unavailable"))
+                return
+            camera = self._active_camera() if self.controller.has_system() else None
+            if camera is None:
+                report(False, self._t("autocalib_unavailable"))
+                return
+            # Start from the configured exposure, so a run that does not land
+            # leaves the station on the number a person chose.
+            self._drop_session_exposure()
+            target, tolerance = self._existing_calibration(*scope)
+            if target is None:
+                # Recorded as converged: a station with no target has no band to
+                # be outside of, so this must not block its golden-sample check.
+                self._last_autocalibration_status = CalibrationStatus(
+                    scope, True, "no_target"
+                )
+                self.log_message(self._t("autocalib_skipped_no_target"))
+                report(True, self._t("autocalib_skipped_no_target"))
+                return
+            self._autocalib_on_done = report
+            self._autocalib_result = None
+            self._start_autocalibration(scope, camera, target, tolerance)
         except Exception as exc:  # noqa: BLE001 - never raise into a Qt slot
-            self.log_message(self._t("autocalib_error", error=exc))
+            self._autocalib_on_done = None
+            message = self._t("autocalib_error", error=exc)
+            self.log_message(message)
+            report(False, message)
 
-    def _run_scheduled_autocalibration_guarded(self) -> None:
-        if getattr(self, "_autocalib_worker", None) is not None:
-            return
-        if getattr(self, "_closing", False):
-            return
-        # The camera has no lock; the whole codebase serialises on this.
-        if self.is_detection_running():
-            return
-        scope = self._current_calibration_scope()
-        if scope is None:
-            return
-        if not self.controller.has_system():
-            return
-        camera = self._active_camera()
-        if camera is None:
-            # Checked before the scope is ever marked, so an early station
-            # change cannot consume the run that camera-ready will ask for.
-            return
-
-        if scope != getattr(self, "_last_autocalibrated_scope", None):
-            # Stop lighting this station with a number measured at another
-            # one, now rather than at the next inspection.
+    def _drop_session_exposure(self) -> None:
+        """Go back to the configured exposure for whatever station is selected."""
+        self._last_autocalibrated_scope = None
+        try:
             self.controller.clear_runtime_exposure_override()
-        else:
-            return
-
-        target, tolerance = self._existing_calibration(*scope)
-        if target is None:
-            # The entire rollout gate. A station with no recorded target has
-            # never been calibrated, and this is not the thing to decide how
-            # bright it should be.
-            self._last_autocalibrated_scope = scope
-            # Recorded as converged: a station with no target has no band to
-            # be outside of, so this must not block its golden-sample check.
-            self._last_autocalibration_status = CalibrationStatus(
-                scope, True, "no_target"
-            )
-            self.log_message(self._t("autocalib_skipped_no_target"))
-            return
-
-        self._start_autocalibration(scope, camera, target, tolerance)
+        except Exception as exc:  # noqa: BLE001
+            self._logger.debug("Could not clear the session exposure: %s", exc)
 
     # ------------------------------------------------------------------
     # The run
@@ -242,21 +226,15 @@ class AutoCalibrationHandlerMixin:
             )
 
         if not getattr(outcome, "success", False):
-            self.log_message(
-                self._t(
-                    "autocalib_not_converged",
-                    reason=getattr(outcome.reason, "value", outcome.reason),
-                    luma=f"{outcome.final_luma:.1f}",
-                )
+            message = self._t(
+                "autocalib_not_converged",
+                reason=getattr(outcome.reason, "value", outcome.reason),
+                luma=f"{outcome.final_luma:.1f}",
             )
-            self.statusBar().showMessage(
-                self._t(
-                    "autocalib_not_converged",
-                    reason=getattr(outcome.reason, "value", outcome.reason),
-                    luma=f"{outcome.final_luma:.1f}",
-                )
-            )
+            self.log_message(message)
+            self.statusBar().showMessage(message)
             self._restore_station_light(scope)
+            self._autocalib_result = (False, message)
             return
 
         if scope is not None:
@@ -279,6 +257,7 @@ class AutoCalibrationHandlerMixin:
         )
         self.log_message(message)
         self.statusBar().showMessage(message)
+        self._autocalib_result = (True, message)
 
     def _on_autocalibration_failed(self, message: str) -> None:
         self._last_autocalibrated_scope = getattr(self, "_autocalib_scope", None)
@@ -293,16 +272,26 @@ class AutoCalibrationHandlerMixin:
         self.log_message(text)
         self.statusBar().showMessage(text)
         self._restore_station_light(self._last_autocalibrated_scope)
+        # A crashed run's exposure is not kept, whatever the hardware holds.
+        self._drop_session_exposure()
+        self._autocalib_result = (False, text)
 
     def _finish_autocalibration(self) -> None:
         """Connected to QThread.finished, so it runs on every exit path."""
         self._autocalib_worker = None
         self._autocalib_scope = None
+        on_done = getattr(self, "_autocalib_on_done", None)
+        result = getattr(self, "_autocalib_result", None)
+        self._autocalib_on_done = None
+        self._autocalib_result = None
         try:
             self.update_camera_controls()
             self.update_start_enabled()
         except Exception as exc:  # noqa: BLE001
             self._logger.debug("Post-calibration UI refresh failed: %s", exc)
+        if on_done is not None:
+            # After the worker is gone: the caller may start an inspection.
+            on_done(*(result or (False, self._t("autocalib_error", error="no result"))))
 
     # ------------------------------------------------------------------
     # Helpers used by the window
@@ -333,9 +322,9 @@ class AutoCalibrationHandlerMixin:
             return False
 
     def _reset_autocalibration_for_camera_change(self) -> None:
-        """A different camera session has measured nothing yet."""
-        self._last_autocalibrated_scope = None
-        try:
-            self.controller.clear_runtime_exposure_override()
-        except Exception as exc:  # noqa: BLE001
-            self._logger.debug("Could not clear the session exposure: %s", exc)
+        """A different camera session has measured nothing yet.
+
+        So the line start that exposure belonged to no longer holds either.
+        """
+        self._drop_session_exposure()
+        self._line_start_status = None

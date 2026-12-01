@@ -60,16 +60,20 @@ class _Signal:
 
 class _Host(camera_handler.CameraHandlerMixin):
     # Connecting or dropping the camera ends the session exposure measured
-    # against the old one; the real window gets these from
-    # AutoCalibrationHandlerMixin.
+    # against the old one, and the line start with it; the real window gets
+    # these from AutoCalibrationHandlerMixin and LineStartHandlerMixin.
     def _reset_autocalibration_for_camera_change(self) -> None:
         self.autocalib_events.append("reset")
 
-    def _maybe_autocalibrate(self, reason: str = "") -> None:
+    def _station_context_changed(self, reason: str = "") -> None:
         self.autocalib_events.append(reason)
+
+    def _line_start_blocks_inspection(self) -> bool:
+        return self.line_start_pending
 
     def __init__(self) -> None:
         self.autocalib_events: list[str] = []
+        self.line_start_pending = False
         self.current_language = "en"
         self.running = False
         self.system_available = True
@@ -99,6 +103,7 @@ class _Host(camera_handler.CameraHandlerMixin):
         self.logs: list[str] = []
         self.init_system = Mock()
         self.start_detection = Mock()
+        self.update_start_enabled = Mock()
         self._reset_ui_state = Mock()
 
     def is_detection_running(self) -> bool:
@@ -305,3 +310,21 @@ def test_camera_loss_stops_pipeline_then_follows_operator_choice(monkeypatch) ->
     assert host.camera_status_indicator.state == "lost"
     assert host.stats_timer.stop.call_count == 2
     host._shutdown_worker.start.assert_called_once()
+
+
+def test_a_reconnect_after_camera_loss_waits_for_a_line_start(monkeypatch) -> None:
+    """The new camera session's exposure was never fitted to the golden sample.
+
+    Production used to resume straight after the operator chose to reconnect;
+    with a line start pending it must hold, and say why, instead.
+    """
+    host = _Host()
+    host.line_start_pending = True
+    monkeypatch.setattr(host, "handle_reconnect_camera", Mock())
+    monkeypatch.setattr(camera_handler.QMessageBox, "question", lambda *_args: QMessageBox.Yes)
+
+    host._on_camera_lost_pipeline_stopped()
+
+    host.start_detection.assert_not_called()
+    host.update_start_enabled.assert_called()
+    assert any("golden sample" in message for message in host.logs)

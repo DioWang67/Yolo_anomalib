@@ -662,7 +662,7 @@ def test_engineering_equipment_tab_exposes_visible_live_preview(gui, monkeypatch
     assert preview.isHidden() is False
     assert preview.isVisibleTo(gui.engineering_settings_page) is False
 
-    gui.control_panel.engineering_tabs.setCurrentIndex(2)
+    gui.control_panel.engineering_tabs.setCurrentWidget(gui.control_panel.equipment_workspace)
 
     assert preview.isVisibleTo(gui.engineering_settings_page) is True
 
@@ -846,14 +846,16 @@ def test_close_waits_for_auto_work_to_finish(
     qtbot.waitUntil(lambda: close_requests == ["close"], timeout=1000)
 
 
-def test_every_way_the_station_can_change_asks_for_a_recalibration(gui, monkeypatch):
+def test_every_way_the_station_can_change_reaches_the_line_start(gui, monkeypatch):
     """Camera-ready and station switch are the two triggers, and they race.
 
     The camera can open before the model list has loaded and vice versa, so
-    both ask and the guards decide; nothing sequences them.
+    both report and the line start decides what no longer holds; nothing
+    sequences them. Neither calibrates any more: that waits for an operator
+    to say the golden sample is in the fixture.
     """
     asked = []
-    monkeypatch.setattr(gui, "_maybe_autocalibrate", lambda reason="": asked.append(reason))
+    monkeypatch.setattr(gui, "_station_context_changed", lambda reason="": asked.append(reason))
     # camera_success=True ticks 使用相機, and its handler either reaches the
     # MVS SDK (camera attached) or opens a modal warning (none attached, which
     # access-violates on the offscreen windows-latest runner). The trigger

@@ -55,7 +55,7 @@ a `tools/` module that `core` imports with the same care as a change to `core`.
 | **Inspection releases and model versions** | `inspection_release_models/_store/_builder`, `inspection_component_catalog`, `model_version_registry`, `color_profile_store`; GUI `inspection_version_workspace`, `inspection_release*_dialog` | Immutable, checksummed bundles of model config, color revisions and color model per scope; atomic activation and rollback (FULL / LIMITED_TRIAL / RISK_ACCEPTED) | [Model Version Guide](../model_lifecycle/MODEL_VERSION_GUIDE.md), [Release and Rollback SOP](../operations/RELEASE_ROLLBACK_SOP.md) |
 | **Stats color check** | `core/stats_color_checker.py`, `color_sampling.py`, `color_baseline_contract.py` (`stats-robust-v6`), `services/color_checker.py`, `slot_roi.py`, `station_color_settings.py`, `color_override_loader.py`, `color_revision_contract.py`; baseline rebuild in `color_baseline_recalibration/_evidence` | Per-item color verdict against versioned baselines. One baseline-compatibility rule shared by runtime, acceptance picker and publication gate | [Color Review and Calibration](../model_lifecycle/COLOR_REVIEW_CALIBRATION.md) |
 | **Pre-shift color check / golden board** | `color_preflight*`, `golden_sample`, `golden_sample_preview`; GUI `color_preflight_*`, `golden_sample_*`, `color_gamut_view` | Start-of-shift Lab-grid comparison against a physical reference board (`golden-lab-registered-v5`, frames registered to the baseline first). Read-only; never adjusts baselines | [Golden Sample Preflight](../operations/GOLDEN_SAMPLE_PREFLIGHT.md) |
-| **Illumination and exposure calibration** | `auto_calibrator`, `calibration_session`, `light_controller` (serial LED); GUI `calibration_*`, `auto_calibration_handler`, `light_handler` | Drive luma to the recorded target (LED coarse, exposure fine). The exposure override is session-only and never written to config | [Camera Diagnostics](../operations/CAMERA_RUNTIME_DIAGNOSTICS.md) |
+| **Illumination and exposure calibration** | `auto_calibrator`, `calibration_session`, `light_controller` (serial LED); GUI `calibration_*`, `auto_calibration_handler`, `light_handler`, `line_start_*` | Drive luma to the recorded target (LED coarse, exposure fine). Runs from the 開線校正 window on the golden sample, not at camera-ready. The exposure override is session-only and never written to config | [Camera Diagnostics](../operations/CAMERA_RUNTIME_DIAGNOSTICS.md) |
 | **Auto-trigger inspection** | `core/auto_trigger.py`, `app/gui/auto_inspection_controller.py`, `models/<p>/<a>/auto_trigger.yaml` | A presence/stability state machine picks the best frame, then calls `detect()` | – |
 | **Verdict layer** | `pipeline/finalize.py`, `decision_engine`, `cross_class_duplicate_filter`, `detection_sequence`, `missing_slot_checker`, `alignment`, `position_validator` | Recompute the final PASS/FAIL from color-corrected signals; cross-class duplicate filtering (`report_only` / `suppress`); slot and sequence checks | [Cross-Class Duplicate Pilot](../pilot/CROSS_CLASS_DUPLICATE_DETECTION_PROPOSAL.md) |
 | **Inspection history DB and company sync** | `inspection_database`, `inspection_repository`, `inspection_history`, `inspection_excel_report`, `inspection_maintenance`, `inspection_sync`; GUI `inspection_history_page` | Index every result JSON into SQLite; backups and retention; offline-first outbox to the company API | [Inspection Database](../data/INSPECTION_DATABASE.md), [Company Sync](../data/COMPANY_SERVER_SYNC.md) |
@@ -233,8 +233,14 @@ graph TD
 
 ### `app/gui/main_window.py`
 
-`DetectionSystemGUI` is a `QMainWindow` plus five mixins: Camera, Light,
-Calibration, AutoCalibration and ColorPreflight. It switches pages through
+`DetectionSystemGUI` is a `QMainWindow` plus six mixins: Camera, Light,
+Calibration, AutoCalibration, ColorPreflight and LineStart. LineStart
+(`line_start_handler`, `line_start_dialog`, pure rules in `line_start_state`)
+opens the 開線校正 window once the camera is ready and the product is settled,
+calibrates the light only after the operator confirms the golden sample is in
+the fixture, and holds camera inspection until then unless an engineer
+bypasses it with the PIN. It
+switches pages through
 `workspace_stack` and wires panels, controller actions and view updates. It
 coordinates UI state and must not implement inspection logic. Retraining,
 engineering settings and version controls sit behind the PIN-gated engineering

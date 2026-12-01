@@ -408,10 +408,10 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         "calib_failed": "Calibration did not converge ({reason}); nothing saved. Best luma={luma}.",
         "calib_saved": "Saved to model config (backup: {backup}).",
         "calib_error": "Calibration failed: {error}",
-        "autocalib_running": "Matching exposure to the light in the room...",
+        "autocalib_running": "Calibrating the light on the sample in the fixture...",
         "autocalib_success": (
             "Exposure set to {exposure} us (luma {luma}, {iterations} steps). "
-            "This session only; the model config was not changed."
+            "Held until the station or camera changes; the model config was not changed."
         ),
         "autocalib_not_converged": (
             "Could not match the light ({reason}); the saved exposure is still "
@@ -426,6 +426,41 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         "autocalib_blocks_start": (
             "Matching exposure to the light; detection can start in a moment."
         ),
+        "autocalib_busy": "Calibration is already running.",
+        "autocalib_unavailable": "The camera is not ready, or inspection is running.",
+        "line_start_chip_pending": "Light: not calibrated",
+        "line_start_chip_running": "Calibrating light",
+        "line_start_chip_passed": "Light calibrated {time}",
+        "line_start_chip_failed": "Light calibration failed",
+        "line_start_chip_bypassed": "Not calibrated (engineering)",
+        "line_start_dialog_title": "Start of line: calibrate the light",
+        "line_start_target": "Inspecting",
+        "line_start_instruction": (
+            "Place the golden sample of this product in the fixture, then press "
+            "the button. The light is calibrated on it (a few seconds); do not "
+            "move it meanwhile."
+        ),
+        "line_start_why": (
+            "The light is calibrated on whatever board is in the fixture, so it "
+            "must be the golden sample."
+        ),
+        "line_start_confirm": "Golden sample placed - calibrate",
+        "line_start_retry": "Calibrate again",
+        "line_start_later": "Not placed yet",
+        "line_start_close": "Close",
+        "line_start_bypass": "Skip (engineering PIN)",
+        "line_start_running": "Calibrating the light on the golden sample...",
+        "line_start_failed": "Calibration did not finish: {detail}",
+        "line_start_blocks_start": "Calibrate the light on the golden sample first (top bar).",
+        "line_start_blocks_running": "The light is still being calibrated.",
+        "line_start_idle_hint": "Calibrate the light first (top bar)",
+        "line_start_passed_log": "Light calibrated on the golden sample for {scope}: {detail}",
+        "line_start_failed_log": "Light calibration failed for {scope}: {detail}",
+        "line_start_bypassed_log": (
+            "Line start skipped by engineering for {scope}; "
+            "inspecting at the configured exposure."
+        ),
+        "line_start_stop_first": "Stop inspection before calibrating the light.",
         "preflight_menu": "Pre-shift Color Check...",
         "preflight_title": "Pre-shift Color Check",
         "preflight_hint": (
@@ -995,10 +1030,10 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         "calib_failed": "校正未收斂（{reason}），未寫入。最佳亮度={luma}。",
         "calib_saved": "已寫入機種設定（備份：{backup}）。",
         "calib_error": "校正失敗：{error}",
-        "autocalib_running": "正在依現場光線調整曝光…",
+        "autocalib_running": "正在以治具上的樣品校正光源…",
         "autocalib_success": (
             "曝光已調為 {exposure} µs（亮度 {luma}，共 {iterations} 步）。"
-            "本次開機有效，未寫入機種設定。"
+            "切換站點或相機前有效，未寫入機種設定。"
         ),
         "autocalib_not_converged": (
             "無法配合現場光線（{reason}），仍沿用已存的曝光值。最佳亮度 {luma}。"
@@ -1007,6 +1042,34 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         "autocalib_error": "自動曝光調整失敗：{error}",
         "autocalib_skipped_no_target": "此站點沒有記錄目標亮度，曝光維持設定值。",
         "autocalib_blocks_start": "正在依現場光線調整曝光，稍候即可開始檢測。",
+        "autocalib_busy": "光源校正已在進行中。",
+        "autocalib_unavailable": "相機未就緒，或檢測進行中。",
+        "line_start_chip_pending": "開線：未校正",
+        "line_start_chip_running": "光源校正中",
+        "line_start_chip_passed": "已校正 {time}",
+        "line_start_chip_failed": "校正未完成",
+        "line_start_chip_bypassed": "未校正（工程略過）",
+        "line_start_dialog_title": "開線校正",
+        "line_start_target": "此次檢測對象",
+        "line_start_instruction": (
+            "請將此產品的 Golden Sample 放入治具，放好後按下方按鈕。"
+            "系統會以它校正光源（約數秒），期間請勿移動。"
+        ),
+        "line_start_why": "光源是對著治具上那一片校正的，所以一定要放 Golden Sample。",
+        "line_start_confirm": "已放好，開始校正",
+        "line_start_retry": "重新校正",
+        "line_start_later": "還沒放好",
+        "line_start_close": "關閉",
+        "line_start_bypass": "工程略過（需 PIN）",
+        "line_start_running": "正在以 Golden Sample 校正光源…",
+        "line_start_failed": "校正未完成：{detail}",
+        "line_start_blocks_start": "請先放好 Golden Sample 完成光源校正（點上方「開線：未校正」）。",
+        "line_start_blocks_running": "光源校正中，請稍候。",
+        "line_start_idle_hint": "請先完成開線校正（點上方）",
+        "line_start_passed_log": "已以 Golden Sample 校正光源（{scope}）：{detail}",
+        "line_start_failed_log": "光源校正未完成（{scope}）：{detail}",
+        "line_start_bypassed_log": "工程略過開線校正（{scope}），以設定檔曝光檢測。",
+        "line_start_stop_first": "請先停止檢測再校正光源。",
         "preflight_menu": "顏色開線檢查…",
         "preflight_title": "顏色開線檢查",
         "preflight_hint": (

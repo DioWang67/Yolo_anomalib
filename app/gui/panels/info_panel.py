@@ -56,6 +56,7 @@ class InfoPanel(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._log_filter_active = False
+        self._idle_override: str | None = None
         self._language = "en"
         self._log_buffer: list[str] = []
         self._last_result: DetectionResult | None = None
@@ -186,6 +187,19 @@ class InfoPanel(QWidget):
         self.setLayout(layout)
         self.set_language(self._language)
 
+    def set_idle_hint_override(self, text: str | None) -> None:
+        """Replace the "ready" line under an idle lamp, or restore it.
+
+        While inspection waits for the light to be calibrated, "place the
+        part, then start" would contradict the disabled button below it.
+        """
+        text = text or None
+        if text == self._idle_override:
+            return
+        self._idle_override = text
+        if str(self.big_status_label.status).upper() not in _RESULT_STATUSES:
+            self._on_lamp_status_changed(self.big_status_label.status)
+
     def install_actions(self, start_button: QPushButton, auto_switch: QWidget) -> None:
         """Place the primary action and the auto-trigger switch in the column."""
         self._start_button = start_button
@@ -304,7 +318,10 @@ class InfoPanel(QWidget):
         """
         if str(status).upper() in _RESULT_STATUSES:
             return
-        self.verdict_subtitle_label.setText(idle_hint(status, self._language))
+        hint = idle_hint(status, self._language)
+        if self._idle_override and hint == tr(self._language, "verdict_ready_hint"):
+            hint = self._idle_override
+        self.verdict_subtitle_label.setText(hint)
         self.detail_list.clear_rows()
         self._style_subtitle()
 

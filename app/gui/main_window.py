@@ -94,6 +94,7 @@ from app.gui.inspection_version_workspace import (  # noqa: E402
     InspectionVersionWorkspace,
 )
 from app.gui.light_handler import LightHandlerMixin  # noqa: E402
+from app.gui.line_start_handler import LineStartHandlerMixin  # noqa: E402
 from app.gui.model_config_dialog import ModelConfigDialog  # noqa: E402
 from app.gui.panels.control_panel import ControlPanel  # noqa: E402
 from app.gui.panels.image_panel import ImagePanel  # noqa: E402
@@ -138,6 +139,8 @@ class DetectionSystemGUI(
     # _existing_calibration, and LightHandlerMixin's keepalive controls.
     AutoCalibrationHandlerMixin,
     ColorPreflightHandlerMixin,
+    # Last: drives the calibration and the golden check the two above run.
+    LineStartHandlerMixin,
 ):
     def __init__(
         self,
@@ -232,9 +235,14 @@ class DetectionSystemGUI(
         # Session-local exposure matching; see AutoCalibrationHandlerMixin.
         self._autocalib_worker = None
         self._autocalib_scope = None
-        self._autocalib_timer = None
-        self._autocalib_reason = ""
+        self._autocalib_on_done = None
+        self._autocalib_result = None
         self._last_autocalibrated_scope = None
+        # The 開線校正 prompt and gate; see LineStartHandlerMixin.
+        self._line_start_status = None
+        self._line_start_timer = None
+        self._line_start_dialog = None
+        self._line_start_prompted = None
         self.init_ui()
         self.update_camera_controls()
         if not self._skip_system_init:
@@ -365,6 +373,9 @@ class DetectionSystemGUI(
         )
         self.station_top_bar.scope_selected.connect(
             self._on_station_scope_selected
+        )
+        self.station_top_bar.line_start_clicked.connect(
+            self.open_line_start_dialog
         )
 
         # Aliases for compatibility with existing methods
@@ -1086,6 +1097,10 @@ class DetectionSystemGUI(
             self._training_workspace_page.set_language(self.current_language)
         self.image_panel.set_language(self.current_language)
         self.info_panel.set_language(self.current_language)
+        dialog = getattr(self, "_line_start_dialog", None)
+        if dialog is not None:
+            dialog.set_language(self.current_language)
+        self._refresh_line_start_ui()
         if self.camera_status_indicator is not None:
             self.camera_status_indicator.set_language(self.current_language)
         if self.system_version_label is not None:
@@ -1238,7 +1253,7 @@ class DetectionSystemGUI(
 
         self.update_start_enabled()
         # All three combo signals are blocked, so the cascade never fires.
-        self._maybe_autocalibrate(reason)
+        self._station_context_changed(reason)
         return True
 
 
@@ -1260,7 +1275,7 @@ class DetectionSystemGUI(
     def _on_inference_type_changed(self, _text=None):
         """The one scope change that does not travel through the cascade."""
         self.update_start_enabled()
-        self._maybe_autocalibrate("scope_change")
+        self._station_context_changed("scope_change")
 
     def reload_inference_types(self):
         product = self.product_combo.currentText().strip()
@@ -1271,7 +1286,7 @@ class DetectionSystemGUI(
         self.update_start_enabled()
         # The common end of both the product -> area cascade and a direct area
         # change, and the path _update_model_combos takes at startup.
-        self._maybe_autocalibrate("scope_change")
+        self._station_context_changed("scope_change")
 
     def is_detection_running(self) -> bool:
         """Return True if a detection worker is running."""
@@ -1314,10 +1329,12 @@ class DetectionSystemGUI(
             and not self.stop_btn.isEnabled()
             and not self.is_detection_running()
             and not self._autocalibration_in_progress()
+            and not self._line_start_blocks_inspection()
         )
         # The common end of every scope change (cascade, preset, top bar), so
         # the header is re-synced here rather than at each entry point.
         self._sync_station_header()
+        self._refresh_line_start_ui()
 
 
     def _run_single_shot(self, frame, product, area, inference_type, run_generation):
@@ -2014,10 +2031,12 @@ class DetectionSystemGUI(
             self.log_message(self._t("system_callback_error", error=exc))
         finally:
             self.update_camera_controls()
-            # The camera is open and nothing owns it yet. The station may not
-            # be selected at this point -- the model list loads on its own
-            # thread -- in which case this is a no-op and the combos ask again.
-            self._maybe_autocalibrate("camera_ready")
+            # A new camera session: nothing measured before it applies, so the
+            # station needs a line start. The station may not be selected yet
+            # -- the model list loads on its own thread -- and the combos ask
+            # again when it is.
+            self._station_context_changed("camera_ready")
+            self.update_start_enabled()
 
     def load_available_models(self):
         """Async load available model information from the filesystem."""
@@ -2066,6 +2085,12 @@ class DetectionSystemGUI(
         # loop is holding it for a second or two.
         if self._autocalibration_in_progress():
             self.statusBar().showMessage(self._t("autocalib_blocks_start"))
+            return
+        # The golden check's own shots are how a line start passes, so they
+        # are the one start this does not hold.
+        if not golden_sample and self._line_start_blocks_inspection():
+            self.statusBar().showMessage(self._line_start_gate_message())
+            self._refresh_line_start_ui()
             return
         product = self.product_combo.currentText()
         area = self.area_combo.currentText()

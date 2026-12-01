@@ -69,6 +69,8 @@ class StationTopBar(QFrame):
     """One row of station context above the inspection workspace."""
 
     scope_selected = pyqtSignal(str, str)
+    #: The line-start chip was pressed: open the 開線校正 window.
+    line_start_clicked = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -116,6 +118,17 @@ class StationTopBar(QFrame):
         self.release_badge = QLabel(self)
         self.release_badge.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.release_badge)
+
+        # Beside the release: together they say what the line is running and
+        # whether its light was calibrated on the golden sample this session.
+        layout.addSpacing(8)
+        self.line_start_chip = QPushButton(self)
+        self.line_start_chip.setObjectName("lineStartChip")
+        self.line_start_chip.setCursor(Qt.PointingHandCursor)
+        self.line_start_chip.setFlat(True)
+        self.line_start_chip.clicked.connect(self.line_start_clicked)
+        self.line_start_chip.hide()
+        layout.addWidget(self.line_start_chip)
 
         layout.addStretch(1)
 
@@ -268,6 +281,22 @@ class StationTopBar(QFrame):
             _pill_style("ok" if mode == "FULL" else "warn")
         )
         self.release_badge.show()
+
+    # -- line start ----------------------------------------------------------
+
+    def set_line_start(self, chip: tuple[str, str] | None) -> None:
+        """``(text, tone)`` from :func:`line_start_chip`; ``None`` hides it."""
+        if chip is None:
+            self.line_start_chip.hide()
+            return
+        text, tone_name = chip
+        self.line_start_chip.setText(f"● {text}")
+        self.line_start_chip.setAccessibleName(text)
+        self.line_start_chip.setStyleSheet(
+            f"QPushButton#lineStartChip {{{_pill_style(tone_name)}}}"
+            f"QPushButton#lineStartChip:hover {{border-color:{theme.PRIMARY};}}"
+        )
+        self.line_start_chip.show()
 
     # -- devices -------------------------------------------------------------
 

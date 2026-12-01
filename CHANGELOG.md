@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- 開線校正: the light is no longer calibrated by itself at startup. On
+  2026-11-30 the exposure loop ran at camera-ready on whichever board was in
+  the fixture; a darker board set 25088 us and the normal board then failed on
+  Green. The loop drives the whole frame's mean luma, so it now runs only from
+  a 開線校正 window that opens once the camera is ready and the product is
+  settled: the operator confirms the product (and can change it there),
+  places its golden sample and presses 「已放好，開始校正」. Camera inspection
+  waits until the calibration lands; a failure keeps the window up with the
+  reason and returns to the configured exposure. A top-bar chip
+  (`已校正 HH:MM`) shows the state and reopens the window. An engineer can
+  bypass it with the PIN, which inspects on the configured exposure and keeps
+  the chip amber. Changing product or camera session asks again. Products
+  with no recorded target brightness are unaffected; saved-image inspection
+  is never held (`app/gui/line_start_*`).
 - The retraining progress view says whether a deployed retrain is actually
   live. A target with an active inspection release keeps inspecting with the
   model that release pins, so on Cable1/A a deploy that passed every gate

@@ -49,7 +49,7 @@ graph TD
 | **檢測版本與模型版本** | `inspection_release_models/_store/_builder`、`inspection_component_catalog`、`model_version_registry`、`color_profile_store`；GUI 的 `inspection_version_workspace`、`inspection_release*_dialog` | 把模型設定、顏色修訂、顏色模型綁成不可變、有 checksum 的組合；可原子啟用或回滾（FULL／LIMITED_TRIAL／RISK_ACCEPTED） | [模型版本指南](../model_lifecycle/MODEL_VERSION_GUIDE.md)、[發布與回滾 SOP](../operations/RELEASE_ROLLBACK_SOP.md) |
 | **stats 顏色檢查** | `core/stats_color_checker.py`、`color_sampling.py`、`color_baseline_contract.py`（`stats-robust-v6`）、`services/color_checker.py`、`slot_roi.py`、`station_color_settings.py`、`color_override_loader.py`、`color_revision_contract.py`；基準重建在 `color_baseline_recalibration/_evidence` | 依版本化的顏色基準逐項判定顏色。runtime、驗收挑選、發布 Gate 共用同一條基準相容規則 | [顏色覆核與校正](../model_lifecycle/COLOR_REVIEW_CALIBRATION.md) |
 | **開線前顏色檢查／Golden 板** | `color_preflight*`、`golden_sample`、`golden_sample_preview`；GUI 的 `color_preflight_*`、`golden_sample_*`、`color_gamut_view` | 用實體參考板做班前 Lab 網格比對（`golden-lab-registered-v5`，比對前先做影像對位）。只讀，不會調整基準 | [Golden Sample 開線檢查](../operations/GOLDEN_SAMPLE_PREFLIGHT.md) |
-| **照明與曝光校正** | `auto_calibrator`、`calibration_session`、`light_controller`（序列埠 LED）；GUI 的 `calibration_*`、`auto_calibration_handler`、`light_handler` | 讓亮度回到記錄的目標值（LED 粗調、曝光細調）。曝光覆寫只在本次 session 有效，不寫回設定 | [相機診斷](../operations/CAMERA_RUNTIME_DIAGNOSTICS.md) |
+| **照明與曝光校正** | `auto_calibrator`、`calibration_session`、`light_controller`（序列埠 LED）；GUI 的 `calibration_*`、`auto_calibration_handler`、`light_handler`、`line_start_*` | 讓亮度回到記錄的目標值（LED 粗調、曝光細調）。由「開線校正」視窗以 Golden Sample 執行，不在相機就緒時自動跑。曝光覆寫只在本次 session 有效，不寫回設定 | [相機診斷](../operations/CAMERA_RUNTIME_DIAGNOSTICS.md) |
 | **自動觸發檢測** | `core/auto_trigger.py`、`app/gui/auto_inspection_controller.py`、`models/<p>/<a>/auto_trigger.yaml` | 依「有料、穩定」狀態機挑出最佳畫面，再呼叫 `detect()` | – |
 | **判定層** | `pipeline/finalize.py`、`decision_engine`、`cross_class_duplicate_filter`、`detection_sequence`、`missing_slot_checker`、`alignment`、`position_validator` | 用顏色修正後的訊號重算最終 PASS／FAIL；跨類別重複框過濾（`report_only`／`suppress`）；槽位與順序檢查 | [跨類別重複框 Pilot](../pilot/CROSS_CLASS_DUPLICATE_DETECTION_PROPOSAL.md) |
 | **檢測歷史資料庫與公司同步** | `inspection_database`、`inspection_repository`、`inspection_history`、`inspection_excel_report`、`inspection_maintenance`、`inspection_sync`；GUI 的 `inspection_history_page` | 把每筆結果 JSON 索引進 SQLite；備份與保存期限；離線優先的公司 API outbox | [資料庫](../data/INSPECTION_DATABASE.md)、[公司同步](../data/COMPANY_SERVER_SYNC.md) |
@@ -187,7 +187,8 @@ graph TD
 
 ### `app/gui/main_window.py`
 
-`DetectionSystemGUI` 是 `QMainWindow` 加上 5 個 mixin：Camera、Light、Calibration、AutoCalibration、ColorPreflight。
+`DetectionSystemGUI` 是 `QMainWindow` 加上 6 個 mixin：Camera、Light、Calibration、AutoCalibration、ColorPreflight、LineStart。
+LineStart（`line_start_handler`、`line_start_dialog`，純規則在 `line_start_state`）在相機就緒、檢測對象確定後跳出「開線校正」視窗，操作員確認已放好 Golden Sample 才校正光源；校正前擋住相機檢測，工程可用 PIN 略過。
 它以 `workspace_stack` 切換各頁，負責連接面板、控制器動作與畫面更新。它協調 UI 狀態，不應實作檢測邏輯。
 補訓、工程設定與版本操作都在 PIN 保護的工程頁之後。
 
