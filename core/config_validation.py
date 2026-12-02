@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 from typing import Any
 
@@ -10,8 +9,6 @@ from core.path_utils import resolve_path
 CUSTOM_BACKEND_PREFIX = "core.backends."
 #: Checker type whose baseline carries one statistics block per color name.
 _STATS_CHECKER_TYPE = "stats"
-
-logger = logging.getLogger(__name__)
 
 
 def _resolve_with_fallback(rel_path: str, model_cfg_dir: Path | None) -> Path | None:
@@ -24,14 +21,6 @@ def _resolve_with_fallback(rel_path: str, model_cfg_dir: Path | None) -> Path | 
         if candidate.exists():
             return candidate
     return None
-
-
-def _requires_color_baseline(cfg: dict[str, Any]) -> bool:
-    """Return whether a missing color artifact is a configuration failure."""
-    configured = cfg.get("color_baseline_algorithm_enforcement")
-    if configured is None:
-        return False
-    return str(configured).strip().casefold() != "warn"
 
 
 def _validate_configured_colors(
@@ -84,11 +73,14 @@ def _validate_configured_colors(
 def validate_model_cfg(
     cfg: dict[str, Any], product: str, area: str, selected_backend: str | None = None, model_cfg_dir: Path | None = None
 ) -> None:
-    """Lightweight validation for model-level config.
+    """Validate a model-level config before any backend is built.
 
-    Raises ValueError for critical issues (missing YOLO weights).
-    For optional features (color_check, anomalib), auto-disables and warns
-    when required files are missing, so the detection pipeline can continue.
+    Raises ValueError when a check the config switches on cannot run because
+    its file is missing: YOLO weights, the color model or the anomalib
+    checkpoint. A check is never switched off here so that inspection can
+    carry on without it. That is what this function used to do for color and
+    anomalib (spec GAP-02), and it let color-NG boards replay as PASS. Raising
+    here turns the inspection into an ERROR that names the missing file.
     """
     # YOLO weights — critical, cannot proceed without
     enable_yolo = cfg.get("enable_yolo", False)
@@ -100,51 +92,36 @@ def validate_model_cfg(
         if not _resolve_with_fallback(weights, model_cfg_dir):
             raise ValueError(f"YOLO weights not found: {weights} (checked root and {model_cfg_dir})")
 
-    # Color checker model — optional in legacy/warn mode, mandatory when the
-    # station has explicitly enabled strict baseline provenance enforcement.
+    # Color model. ``color_baseline_algorithm_enforcement`` decides how strictly
+    # the baseline's *algorithm* is checked once loaded; it has no say over
+    # whether a missing baseline may be skipped.
     if cfg.get("enable_color_check", False):
         color_path = cfg.get("color_model_path")
-        resolved_color_path = (
-            _resolve_with_fallback(color_path, model_cfg_dir) if color_path else None
-        )
         if not color_path:
-            if _requires_color_baseline(cfg):
-                raise ValueError(
-                    "color_model_path is required when strict color baseline "
-                    "enforcement is enabled"
-                )
-            logger.warning("enable_color_check=True but 'color_model_path' not set — disabling color check")
-            cfg["enable_color_check"] = False
-        elif resolved_color_path is None:
-            if _requires_color_baseline(cfg):
-                raise ValueError(
-                    f"Color model not found under strict baseline enforcement: "
-                    f"{color_path} (checked root and {model_cfg_dir})"
-                )
-            logger.warning(
-                f"Color model not found: {color_path} (checked root and {model_cfg_dir}) "
-                f"— disabling color check for this run"
+            raise ValueError(
+                f"enable_color_check is on for {product}/{area} but color_model_path is not set"
             )
-            cfg["enable_color_check"] = False
-        else:
-            _validate_configured_colors(cfg, product, area, resolved_color_path)
+        resolved_color_path = _resolve_with_fallback(color_path, model_cfg_dir)
+        if resolved_color_path is None:
+            raise ValueError(
+                f"Color model not found: {color_path} (checked root and {model_cfg_dir})"
+            )
+        _validate_configured_colors(cfg, product, area, resolved_color_path)
 
-    # Anomalib ckpt — optional, degrade gracefully
+    # Anomalib checkpoint.
     if cfg.get("enable_anomalib", False):
         acfg = cfg.get("anomalib_config") or {}
         models = (acfg.get("models") or {}).get(product, {})
-        m = models.get(area)
-        if not m or not m.get("ckpt_path"):
-            logger.warning(
-                f"Anomalib ckpt_path missing for {product},{area} — disabling anomalib"
+        model_entry = models.get(area)
+        if not model_entry or not model_entry.get("ckpt_path"):
+            raise ValueError(
+                f"enable_anomalib is on for {product}/{area} but no anomalib ckpt_path is configured"
             )
-            cfg["enable_anomalib"] = False
-        elif not _resolve_with_fallback(str(m["ckpt_path"]), model_cfg_dir):
-            logger.warning(
-                f"Anomalib ckpt not found: {m['ckpt_path']} (checked root and {model_cfg_dir}) "
-                f"— disabling anomalib for this run"
+        ckpt_path = str(model_entry["ckpt_path"])
+        if not _resolve_with_fallback(ckpt_path, model_cfg_dir):
+            raise ValueError(
+                f"Anomalib checkpoint not found: {ckpt_path} (checked root and {model_cfg_dir})"
             )
-            cfg["enable_anomalib"] = False
 
     # Custom backend (when a non-builtin type is selected)
     if selected_backend:
