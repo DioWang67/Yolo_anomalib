@@ -1,0 +1,535 @@
+{
+ "ruff": "0.14.10",
+ "rules": [
+  "BLE001",
+  "C901",
+  "E722",
+  "PLR0912",
+  "PLR0915",
+  "S105",
+  "S106",
+  "S107",
+  "S110",
+  "S112"
+ ],
+ "paths": [
+  "core",
+  "app",
+  "camera",
+  "tools",
+  "tests"
+ ],
+ "counts": {
+  "app/acceptance/matrix_dialog.py": {
+   "PLR0915": 1
+  },
+  "app/acceptance/window.py": {
+   "PLR0915": 1
+  },
+  "app/cli.py": {
+   "BLE001": 1,
+   "C901": 1,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "app/gui/annotation_package_view_model.py": {
+   "BLE001": 1
+  },
+  "app/gui/async_image_service.py": {
+   "BLE001": 1
+  },
+  "app/gui/auto_calibration_handler.py": {
+   "BLE001": 5
+  },
+  "app/gui/auto_inspection_controller.py": {
+   "BLE001": 1,
+   "C901": 1
+  },
+  "app/gui/calibration_dialog.py": {
+   "BLE001": 6
+  },
+  "app/gui/calibration_handler.py": {
+   "BLE001": 2
+  },
+  "app/gui/camera_handler.py": {
+   "BLE001": 6,
+   "C901": 2,
+   "PLR0912": 1,
+   "S110": 3
+  },
+  "app/gui/color_gamut_view.py": {
+   "C901": 1,
+   "PLR0915": 1
+  },
+  "app/gui/color_preflight_dialog.py": {
+   "PLR0915": 1
+  },
+  "app/gui/color_preflight_handler.py": {
+   "BLE001": 1
+  },
+  "app/gui/controller.py": {
+   "BLE001": 1
+  },
+  "app/gui/golden_sample_dialog.py": {
+   "BLE001": 2,
+   "C901": 1,
+   "PLR0912": 1,
+   "PLR0915": 2
+  },
+  "app/gui/inspection_history_page.py": {
+   "PLR0915": 3
+  },
+  "app/gui/inspection_releases_dialog.py": {
+   "C901": 1
+  },
+  "app/gui/inspection_version_workspace.py": {
+   "C901": 2,
+   "PLR0915": 1
+  },
+  "app/gui/light_handler.py": {
+   "BLE001": 1
+  },
+  "app/gui/line_start_dialog.py": {
+   "PLR0915": 1
+  },
+  "app/gui/line_start_handler.py": {
+   "BLE001": 3
+  },
+  "app/gui/main_window.py": {
+   "BLE001": 14,
+   "C901": 5,
+   "PLR0912": 1,
+   "PLR0915": 3
+  },
+  "app/gui/model_config_dialog.py": {
+   "PLR0915": 2
+  },
+  "app/gui/model_update_status_dialog.py": {
+   "C901": 1,
+   "PLR0915": 1
+  },
+  "app/gui/new_model_page.py": {
+   "BLE001": 4,
+   "C901": 1,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "app/gui/panels/control_panel.py": {
+   "C901": 4,
+   "PLR0915": 3
+  },
+  "app/gui/panels/info_panel.py": {
+   "PLR0915": 1
+  },
+  "app/gui/panels/top_bar.py": {
+   "PLR0915": 1
+  },
+  "app/gui/processing_batch_dialog.py": {
+   "PLR0915": 2
+  },
+  "app/gui/retraining_flow_page.py": {
+   "PLR0915": 2
+  },
+  "app/gui/retraining_settings_dialog.py": {
+   "PLR0915": 1
+  },
+  "app/gui/review_cases_dialog.py": {
+   "C901": 7,
+   "PLR0912": 3,
+   "PLR0915": 6
+  },
+  "app/gui/review_workspace.py": {
+   "C901": 1
+  },
+  "app/gui/submission_history_dialog.py": {
+   "PLR0915": 1
+  },
+  "app/gui/training_batch_dialog.py": {
+   "PLR0915": 1
+  },
+  "app/gui/view_builder.py": {
+   "BLE001": 1
+  },
+  "app/gui/widgets.py": {
+   "BLE001": 1,
+   "C901": 1
+  },
+  "app/gui/workers.py": {
+   "BLE001": 3
+  },
+  "camera/MVS_camera_control.py": {
+   "BLE001": 1
+  },
+  "camera/camera_controller.py": {
+   "BLE001": 12
+  },
+  "camera/preview/source.py": {
+   "BLE001": 2,
+   "S110": 2
+  },
+  "camera/preview/window.py": {
+   "BLE001": 1
+  },
+  "core/anomalib_inference_model.py": {
+   "BLE001": 2
+  },
+  "core/anomalib_lightning_inference.py": {
+   "C901": 1,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "core/auto_trigger.py": {
+   "C901": 1,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "core/color_baseline_contract.py": {
+   "C901": 1,
+   "PLR0912": 1
+  },
+  "core/color_qc_enhanced.py": {
+   "BLE001": 4,
+   "C901": 2,
+   "PLR0912": 2,
+   "PLR0915": 2,
+   "S110": 2
+  },
+  "core/config.py": {
+   "BLE001": 1,
+   "C901": 1,
+   "S105": 1
+  },
+  "core/config_schema.py": {
+   "BLE001": 2
+  },
+  "core/config_validation.py": {
+   "C901": 1,
+   "PLR0912": 1
+  },
+  "core/detection_system.py": {
+   "BLE001": 9,
+   "C901": 1,
+   "PLR0912": 1,
+   "S110": 4
+  },
+  "core/detector.py": {
+   "C901": 1,
+   "PLR0912": 1
+  },
+  "core/fusion_inference.py": {
+   "BLE001": 1
+  },
+  "core/inference_engine.py": {
+   "BLE001": 1,
+   "C901": 1,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "core/logging_config.py": {
+   "BLE001": 1,
+   "C901": 1,
+   "PLR0915": 1,
+   "S110": 1
+  },
+  "core/path_utils.py": {
+   "C901": 1
+  },
+  "core/pipeline/steps.py": {
+   "BLE001": 1,
+   "C901": 2,
+   "PLR0912": 2
+  },
+  "core/position_validator.py": {
+   "BLE001": 2,
+   "C901": 2,
+   "PLR0915": 1
+  },
+  "core/result_adapter.py": {
+   "BLE001": 1
+  },
+  "core/services/acceptance_gate.py": {
+   "C901": 2,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "core/services/acceptance_matrix.py": {
+   "C901": 3,
+   "PLR0912": 3,
+   "PLR0915": 3
+  },
+  "core/services/color_baseline_evidence.py": {
+   "C901": 2,
+   "PLR0912": 2,
+   "PLR0915": 1
+  },
+  "core/services/color_baseline_recalibration.py": {
+   "C901": 1,
+   "PLR0912": 2,
+   "PLR0915": 2
+  },
+  "core/services/color_checker.py": {
+   "C901": 1,
+   "PLR0915": 1
+  },
+  "core/services/color_preflight.py": {
+   "C901": 1,
+   "PLR0912": 1
+  },
+  "core/services/color_profile_store.py": {
+   "C901": 1
+  },
+  "core/services/color_revision_contract.py": {
+   "C901": 2,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "core/services/cross_class_duplicate_filter.py": {
+   "C901": 1
+  },
+  "core/services/decision_engine.py": {
+   "C901": 1,
+   "S105": 1
+  },
+  "core/services/golden_sample.py": {
+   "C901": 2,
+   "PLR0912": 1
+  },
+  "core/services/inspection_release_builder.py": {
+   "C901": 2,
+   "PLR0912": 1
+  },
+  "core/services/inspection_release_models.py": {
+   "C901": 1
+  },
+  "core/services/light_controller.py": {
+   "BLE001": 3
+  },
+  "core/services/model_acceptance.py": {
+   "C901": 2,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "core/services/model_class_names.py": {
+   "BLE001": 1
+  },
+  "core/services/model_config_editor.py": {
+   "C901": 5,
+   "PLR0912": 2
+  },
+  "core/services/model_manager.py": {
+   "BLE001": 3,
+   "C901": 2,
+   "PLR0912": 2,
+   "PLR0915": 1,
+   "S110": 1
+  },
+  "core/services/model_version_registry.py": {
+   "C901": 1,
+   "PLR0915": 1
+  },
+  "core/services/results/annotations.py": {
+   "BLE001": 3,
+   "C901": 1,
+   "S110": 3
+  },
+  "core/services/results/customer_message.py": {
+   "C901": 1,
+   "PLR0912": 1
+  },
+  "core/services/results/excel_buffer.py": {
+   "BLE001": 1
+  },
+  "core/services/results/handler.py": {
+   "BLE001": 5,
+   "C901": 1,
+   "PLR0912": 1,
+   "PLR0915": 1,
+   "S110": 1
+  },
+  "core/services/results/image_queue.py": {
+   "BLE001": 3,
+   "S110": 1
+  },
+  "core/services/station_color_settings.py": {
+   "C901": 1
+  },
+  "core/stats_color_checker.py": {
+   "C901": 2,
+   "PLR0912": 2,
+   "PLR0915": 1
+  },
+  "core/workers.py": {
+   "BLE001": 2,
+   "C901": 2,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "core/yolo_inference_model.py": {
+   "BLE001": 4,
+   "C901": 1,
+   "PLR0912": 1,
+   "PLR0915": 2
+  },
+  "tests/conftest.py": {
+   "C901": 3
+  },
+  "tests/test_cache_thread_safety.py": {
+   "BLE001": 2
+  },
+  "tests/test_detection_system.py": {
+   "BLE001": 2,
+   "S110": 2
+  },
+  "tests/test_e2e_workflow.py": {
+   "C901": 1
+  },
+  "tests/test_export_review_dataset.py": {
+   "PLR0915": 1
+  },
+  "tests/test_gui_smoke.py": {
+   "C901": 1,
+   "PLR0915": 1
+  },
+  "tools/annotation_resume.py": {
+   "C901": 1,
+   "PLR0915": 1
+  },
+  "tools/audit_cross_class_duplicates.py": {
+   "C901": 3,
+   "PLR0912": 2,
+   "PLR0915": 1
+  },
+  "tools/collect_review_cases.py": {
+   "C901": 1,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "tools/color_calibration_packages.py": {
+   "PLR0915": 1
+  },
+  "tools/color_calibration_resume.py": {
+   "C901": 1,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "tools/color_configuration_resolver.py": {
+   "C901": 1
+  },
+  "tools/color_configuration_revisions.py": {
+   "C901": 2,
+   "PLR0912": 1
+  },
+  "tools/color_feedback.py": {
+   "C901": 1,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "tools/color_revision_publication_lock.py": {
+   "C901": 1,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "tools/color_verifier.py": {
+   "C901": 1,
+   "PLR0912": 1,
+   "PLR0915": 2
+  },
+  "tools/cross_process_lock.py": {
+   "C901": 1
+  },
+  "tools/dataset_preparation.py": {
+   "C901": 2,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "tools/duplicate_filter_ab.py": {
+   "C901": 1,
+   "PLR0912": 1,
+   "S105": 3
+  },
+  "tools/duplicate_filter_ab_report.py": {
+   "C901": 2,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "tools/export_review_dataset.py": {
+   "C901": 8,
+   "PLR0912": 5,
+   "PLR0915": 4
+  },
+  "tools/migrate_review_dataset_originals.py": {
+   "C901": 1
+  },
+  "tools/pilot_acceptance_report.py": {
+   "C901": 2,
+   "PLR0912": 1
+  },
+  "tools/portable_training_package.py": {
+   "C901": 1,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "tools/postprocess_build.py": {
+   "BLE001": 1
+  },
+  "tools/processing_events.py": {
+   "BLE001": 1
+  },
+  "tools/processing_execution.py": {
+   "BLE001": 2,
+   "C901": 2,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "tools/processing_pipeline.py": {
+   "C901": 1
+  },
+  "tools/processing_plan_validation.py": {
+   "C901": 2
+  },
+  "tools/production_preflight.py": {
+   "S105": 1
+  },
+  "tools/review_repair.py": {
+   "C901": 5,
+   "PLR0912": 4,
+   "PLR0915": 1
+  },
+  "tools/review_workflow.py": {
+   "C901": 2,
+   "PLR0912": 1,
+   "PLR0915": 1
+  },
+  "tools/submission_history.py": {
+   "C901": 1,
+   "PLR0912": 1
+  },
+  "tools/system_check/checks/camera_check.py": {
+   "BLE001": 4
+  },
+  "tools/system_check/checks/dependency_check.py": {
+   "BLE001": 2
+  },
+  "tools/system_check/checks/gpu_check.py": {
+   "BLE001": 4
+  },
+  "tools/system_check/checks/runtime_check.py": {
+   "BLE001": 1
+  },
+  "tools/system_check/context.py": {
+   "BLE001": 1
+  },
+  "tools/system_check/main.py": {
+   "BLE001": 4,
+   "C901": 1
+  },
+  "tools/system_check/results.py": {
+   "BLE001": 1,
+   "S105": 1
+  },
+  "tools/system_check/sysinfo.py": {
+   "BLE001": 9,
+   "S110": 5
+  }
+ }
+}

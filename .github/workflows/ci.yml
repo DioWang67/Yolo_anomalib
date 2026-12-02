@@ -54,6 +54,8 @@ jobs:
             tools/maintain_inspection_data.py \
             tools/production_preflight.py \
             tools/restore_inspection_database.py
+      - name: Hold guardrail lint findings at the baseline
+        run: python tools/lint_ratchet.py
       - name: Type-check hardened production modules
         run: |
           python -m mypy --follow-imports=skip --ignore-missing-imports --explicit-package-bases \
