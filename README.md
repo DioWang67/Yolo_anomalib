@@ -9,13 +9,13 @@
 - 設備、製程、AI、軟體與 IT：[工程維運手冊](docs/manuals/ENGINEERING_MANUAL.md)
 - 不確定該看哪份文件：[文件總索引](docs/DOCUMENTATION_INDEX.md)
 
-目前補訓入口在主 GUI 的`工程設定 > 模型補訓`，需要 PIN 且開始前必須
+目前補訓入口在主 GUI 的`工程控制台 > 模型補訓`，需要 PIN 且開始前必須
 停止檢測。位置檢測補訓是每筆工作明確勾選的選項，不會沿用上次設定。
 推論、回訓與安全部署閉環見
 [`Yolo11_auto_train/docs/SEAMLESS_WORKFLOW.md`](../Yolo11_auto_train/docs/SEAMLESS_WORKFLOW.md)。
 
 [![Python 3.10/3.11](https://img.shields.io/badge/python-3.10%20%7C%203.11-blue.svg)](https://www.python.org/downloads/)
-[![License: Proprietary](https://img.shields.io/badge/License-Proprietary-red.svg)](LICENSE)
+[![License: Proprietary](https://img.shields.io/badge/License-Proprietary-red.svg)](#授權)
 
 ## 主要功能
 
@@ -26,6 +26,9 @@
 - 🎨 **LED 顏色檢測**: 統計式顏色驗證
 - 🧭 **顏色誤殺閉環**: 顏色專用覆核、校正資料分流及具名批准門檻發布（見 [操作說明](docs/model_lifecycle/COLOR_REVIEW_CALIBRATION.md)）
 - 🧪 **模型組合驗收**: 獨立人工真值、YOLO × 顏色矩陣、完整組合發布與原子回滾（見 [驗收與發布](docs/model_lifecycle/MODEL_COMBINATION_ACCEPTANCE.md)）
+- 💡 **開線校正**: 每次開線以 Golden Sample 校正光源，曝光只在本次有效、不寫回設定；之後以 Golden Sample 做顏色開線檢查（見 [操作者手冊](docs/manuals/OPERATOR_MANUAL.md#2-開機與班前檢查)、[Golden Sample 開線檢查](docs/operations/GOLDEN_SAMPLE_PREFLIGHT.md)）
+- 🆕 **新模型**: 在工程控制台用挑選的圖片標註並從頭訓練新模型（見 [工程維運手冊 §5.3](docs/manuals/ENGINEERING_MANUAL.md#53-新模型)）
+- 🖼️ **無相機圖片檢測**: 不使用相機時直接選擇或拖入多張圖片逐張檢測（見 [操作者手冊 §4.1](docs/manuals/OPERATOR_MANUAL.md#41-沒有相機時用圖片檢測)）
 - 🖥️ **雙介面支援**: CLI 命令列 + PyQt5 GUI
 - 📊 **結果管理**: SQLite 檢測索引、GUI 查詢、篩選式 Excel 報表與證據影像
 - 🔁 **公司同步**: 本機優先 outbox、離線重試、冪等 revision 同步
@@ -187,7 +190,7 @@ python main.py --product LED --area A --type yolo --image path/to/image.jpg
 python GUI.py
 ```
 
-> **提示:** Fusion 融合推理模式（YOLO + Anomalib 聯合檢測）目前為 GUI 專屬功能。請於圖形介面中選取「Fusion 分析」選項以啟用雙模型疊加檢測。
+> **提示:** Fusion 融合推理模式（YOLO + Anomalib 聯合檢測）目前為 GUI 專屬功能。產品／工位同時有 `yolo` 與 `anomalib` 模型時，`工程控制台 → 一般與安全 → 一般設定`的`模型`選單會多一個 `fusion`，選它即啟用雙模型疊加檢測。
 
 ### 4. 查看結果
 
@@ -451,7 +454,7 @@ cp runs/detect/<name>/auto_position_config.yaml models/<product>/<area>/yolo/pos
 | PCBA pilot 與命令 | [PCBA 受控試產指南](docs/pilot/PCBA_PILOT_GUIDE.md) |
 | 上線檢查 | [Production Go-Live Checklist](docs/operations/PRODUCTION_GO_LIVE_CHECKLIST.md) |
 | 相機診斷 | [Camera Runtime Diagnostics](docs/operations/CAMERA_RUNTIME_DIAGNOSTICS.md) |
-| 模型版本 | [Model Version Management Guide](docs/model_lifecycle/MODEL_VERSION_GUIDE.md) |
+| 開線顏色檢查 | [Golden Sample 開線檢查](docs/operations/GOLDEN_SAMPLE_PREFLIGHT.md) |
 | 模型組合驗收 | [模型組合驗收與發布](docs/model_lifecycle/MODEL_COMBINATION_ACCEPTANCE.md) |
 | 檢測資料庫 | [Inspection Database](docs/data/INSPECTION_DATABASE.md) |
 | 公司同步 | [Company Server Sync](docs/data/COMPANY_SERVER_SYNC.md) |
@@ -465,20 +468,12 @@ golden board、known NG、dry run review、readiness WARN 接受/修正與 rollb
 
 ### Q: 如何添加新產品？
 
-```bash
-# 1. 建立目錄結構
-mkdir -p models/<new_product>/<area>/yolo
-
-# 2. 放置模型權重
-cp your_model.pt models/<new_product>/<area>/yolo/best.pt
-
-# 3. 建立配置檔案
-cp config.example.yaml models/<new_product>/<area>/yolo/config.yaml
-# 編輯 config.yaml 調整參數
-
-# 4. 執行推理
-python main.py --product <new_product> --area <area> --type yolo
-```
+從 GUI 的`工程控制台 → 新模型`開始：選`新產品`、填產品／工位與類別、挑圖片並以
+LabelImg 標註後送訓，部署後重新載入模型即可在頂端選到。它只產生權重與基本設定
+（數量檢查）；線序、顏色、位置等設定與驗收仍須依
+[工程維運手冊 §5.3](docs/manuals/ENGINEERING_MANUAL.md#53-新模型) 與
+[§6 新產品或新工位](docs/manuals/ENGINEERING_MANUAL.md#6-新產品或新工位)完成。
+不要只把 `best.pt` 複製進 `models/` 就當成完成部署。
 
 ### Q: 如何優化推理速度？
 
@@ -488,6 +483,19 @@ python main.py --product <new_product> --area <area> --type yolo
 4. **TensorRT**: 匯出模型為 TensorRT 引擎（進階）
 
 詳見 `docs/architecture/TECH_GUIDE.md` 第 8 節「效能工程手冊」。
+
+### Q: 測試失敗怎麼辦？
+
+```bash
+# 檢查依賴版本
+pip list
+
+# 重新安裝依賴
+pip install -r requirements.txt --force-reinstall
+
+# 執行單一測試並查看詳細輸出
+pytest tests/test_yolo_inference_model.py -v -s
+```
 
 ## 非同步管線 (Producer-Consumer Pipeline)
 
@@ -540,19 +548,6 @@ system.stop_pipeline()
 |--------|------|--------|
 | `buffer_limit` | OverwriteQueue 容量 (maxlen) | `10` |
 | `timeout` | 推論超時秒數 | `2` |
-
-### Q: 測試失敗怎麼辦？
-
-```bash
-# 檢查依賴版本
-pip list
-
-# 重新安裝依賴
-pip install -r requirements.txt --force-reinstall
-
-# 執行單一測試並查看詳細輸出
-pytest tests/test_yolo_inference_model.py -v -s
-```
 
 ## 安全性
 
@@ -612,78 +607,13 @@ Proprietary License - 專有授權，未經許可不得分發或使用。
 - [PyTorch](https://pytorch.org/)
 - [PyTorch Lightning](https://lightning.ai/)
 
-## Local Environment and Fusion Notes
+## 開發環境、Fusion 與邊緣 Runtime
 
-The Windows startup scripts in this repository activate the `yolo_infer_py311`
-conda environment. Use that environment for YOLO/Anomalib development and
-verification on this machine:
-
-```powershell
-conda activate yolo_infer_py311
-python -c "import torch, jsonargparse; print(torch.__version__)"
-
-# Or call the environment Python directly.
-D:\miniconda\envs\yolo_infer_py311\python.exe -m pytest tests\test_fusion_inference.py
-```
-
-If tests fail with `torch` DLL or missing `jsonargparse` errors, confirm that
-the active Python is not the conda `base` environment.
-
-Use the GUI Fusion mode or call `DetectionSystem.detect(..., "fusion", ...)`
-when a product/area has both YOLO and Anomalib models available:
-
-```text
-models/<product>/<area>/yolo/
-models/<product>/<area>/anomalib/
-```
-
-Fusion runs YOLO and Anomalib concurrently, merges their detections/status, and
-draws YOLO boxes over the Anomalib result frame when possible. If the Anomalib
-engine is not loaded, fusion falls back to YOLO-only inference. The current
-`main.py --type` CLI accepts only `yolo` and `anomalib`; use GUI/API for fusion.
-
-Model-level color checker overrides can be placed in
-`models/<product>/<area>/<inference_type>/config.yaml`:
-
-```yaml
-color_threshold_overrides:
-  red: 0.91
-  blue: 0.88
-
-color_rules_overrides:
-  red:
-    min_area: 3
-```
-
-These values override global color-check settings for that model only. If the
-file is missing, invalid, or PyYAML is unavailable, the system falls back to the
-global configuration.
-
-## Firmware / Edge Runtime Notes
-
-For firmware or constrained edge deployment, keep Python training/validation
-separate from runtime artifacts. YOLO can now load PyTorch `.pt`, ONNX files and
-OpenVINO export directories through the same inference wrapper; exported
-runtimes skip PyTorch-only setup such as `model.to()`, `fuse()` and FP16 module
-conversion.
-
-Export YOLO artifacts from the training project before changing production
-configs. This GUI/runtime project should only consume and measure those
-artifacts:
-
-```powershell
-cd D:\Git\robotlearning\yolo11_workspace\Yolo11_auto_train
-picture-tool-pipeline --config configs\<product>.yaml --tasks yolo_train,deploy
-
-cd D:\Git\robotlearning\yolo11_workspace\yolo11_inference
-python tools\runtime_benchmark.py `
-  --backend yolo `
-  --model models\Cable1\A\yolo\weights\best.pt `
-  --images path\to\images `
-  --device cpu `
-  --runs 50
-```
-
-See `docs/architecture/FIRMWARE_RUNTIME_PLAN.md` for the benchmark matrix and acceptance
-criteria. Anomalib should remain a training/validation framework until an
-exported runtime is proven equivalent to the current Lightning baseline.
+- 本機開發與現場部署使用 `yolo_infer_py311` conda 環境；啟動、封裝與 Fusion
+  的資料夾需求見 [Windows 部署 SOP](docs/operations/WINDOWS_DEPLOYMENT_SOP.md)。
+  `main.py --type` 只接受 `yolo` 與 `anomalib`，Fusion 走 GUI／API。
+- 模型層級的顏色覆寫（`color_threshold_overrides`、`color_rules_overrides`）
+  寫在 `models/<product>/<area>/<type>/config.yaml`，鍵與範例見
+  `config.example.yaml`。
+- ONNX／OpenVINO 匯出、`tools/runtime_benchmark.py` 與驗收條件見
+  [Firmware Runtime Plan](docs/architecture/FIRMWARE_RUNTIME_PLAN.md)。

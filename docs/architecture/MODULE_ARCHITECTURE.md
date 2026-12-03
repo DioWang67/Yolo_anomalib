@@ -4,7 +4,7 @@ Traditional Chinese version: [MODULE_ARCHITECTURE_ZH_TW.md](MODULE_ARCHITECTURE_
 
 This document describes the current `yolo11_inference` runtime architecture. It
 is meant to help engineers find the right module before changing behavior.
-Checked against commit `f5357b3` on 2026-10-06, excluding uncommitted work in the
+Checked against main `c5c83e1` on 2026-12-01, excluding uncommitted work in the
 working tree. Classes and methods are named; line numbers are not given.
 
 Training-side counterpart:
@@ -52,7 +52,7 @@ a `tools/` module that `core` imports with the same care as a change to `core`.
 |---|---|---|---|
 | **Inspection core** | `core/detection_system.py`, `core/services/model_manager.py`, `core/inference_engine.py`, `core/fusion_inference.py` | Load config and models, capture, infer, decide, persist | The sections below |
 | **Workspace and station data** | `core/workspace.py`, `core/station_data.py`, `tools/migrate_station_data.py`, `tools/relocate_result_data.py` | Resolve every mutable path from `workspace.yaml` | "Workspace And Station-Data Paths" below |
-| **Inspection releases and model versions** | `inspection_release_models/_store/_builder`, `inspection_component_catalog`, `model_version_registry`, `color_profile_store`; GUI `inspection_version_workspace`, `inspection_release*_dialog` | Immutable, checksummed bundles of model config, color revisions and color model per scope; atomic activation and rollback (FULL / LIMITED_TRIAL / RISK_ACCEPTED) | [Model Version Guide](../model_lifecycle/MODEL_VERSION_GUIDE.md), [Release and Rollback SOP](../operations/RELEASE_ROLLBACK_SOP.md) |
+| **Inspection releases and model versions** | `inspection_release_models/_store/_builder`, `inspection_component_catalog`, `model_version_registry`, `color_profile_store`; GUI `inspection_version_workspace`, `inspection_release*_dialog` | Immutable, checksummed bundles of model config, color revisions and color model per scope; atomic activation and rollback (FULL / LIMITED_TRIAL / RISK_ACCEPTED) | [Model Combination Acceptance and Release](../model_lifecycle/MODEL_COMBINATION_ACCEPTANCE.md), [Release and Rollback SOP](../operations/RELEASE_ROLLBACK_SOP.md) |
 | **Stats color check** | `core/stats_color_checker.py`, `color_sampling.py`, `color_baseline_contract.py` (`stats-robust-v6`), `services/color_checker.py`, `slot_roi.py`, `station_color_settings.py`, `color_override_loader.py`, `color_revision_contract.py`; baseline rebuild in `color_baseline_recalibration/_evidence` | Per-item color verdict against versioned baselines. One baseline-compatibility rule shared by runtime, acceptance picker and publication gate | [Color Review and Calibration](../model_lifecycle/COLOR_REVIEW_CALIBRATION.md) |
 | **Pre-shift color check / golden board** | `color_preflight*`, `golden_sample`, `golden_sample_preview`; GUI `color_preflight_*`, `golden_sample_*`, `color_gamut_view` | Start-of-shift Lab-grid comparison against a physical reference board (`golden-lab-registered-v5`, frames registered to the baseline first). Read-only; never adjusts baselines | [Golden Sample Preflight](../operations/GOLDEN_SAMPLE_PREFLIGHT.md) |
 | **Illumination and exposure calibration** | `auto_calibrator`, `calibration_session`, `light_controller` (serial LED); GUI `calibration_*`, `auto_calibration_handler`, `light_handler`, `line_start_*` | Drive luma to the recorded target (LED coarse, exposure fine). Runs from the 開線校正 window on the golden sample, not at camera-ready. The exposure override is session-only and never written to config | [Camera Diagnostics](../operations/CAMERA_RUNTIME_DIAGNOSTICS.md) |
@@ -61,9 +61,10 @@ a `tools/` module that `core` imports with the same care as a change to `core`.
 | **Inspection history DB and company sync** | `inspection_database`, `inspection_repository`, `inspection_history`, `inspection_excel_report`, `inspection_maintenance`, `inspection_sync`; GUI `inspection_history_page` | Index every result JSON into SQLite; backups and retention; offline-first outbox to the company API | [Inspection Database](../data/INSPECTION_DATABASE.md), [Company Sync](../data/COMPANY_SERVER_SYNC.md) |
 | **Review and batch processing** | tools `review_workflow/_routing/_classification/_action_planner`, `review_repair*`, `historical_cleanup`, `processing_*`, `dataset_preparation*`, `annotation_*`, `color_calibration_*`, `color_feedback`; GUI `review_cases_dialog`, `review_workspace`, `processing_batch_dialog` and view models | Operator review of failed cases → routing (retrain / annotate / color) → auditable, reversible batch processing | [Misjudge Triage SOP](../operations/MISJUDGE_TRIAGE_SOP.md) |
 | **Retraining workspaces and handoff** | tools `retraining_workspaces`, `export_review_dataset`, `submission_history`, `operator_job_control`, `retraining_readiness`, `portable_training_package`; core `retraining_options`, `training_batch_version`; GUI `training_workspace_page`, `retraining_*`, `training_batch_dialog`, `model_update_status_dialog`, `training_launcher` | Versioned retraining batches, the handoff JSON to Yolo11_auto_train, launching and monitoring the training worker | [Training Loop](../../../Yolo11_auto_train/docs/SEAMLESS_WORKFLOW.md) |
-| **New models from picked images** | core `new_model_job`, `model_class_names`; GUI `new_model_page` | A `new_model` handoff job kept under `new_models/<job_id>/`: pick images, label in LabelImg (`training_launcher.launch_labelimg`), train from the base weights; tracked by the same job list as retraining | [Engineering Manual §5.6](../manuals/ENGINEERING_MANUAL.md) |
+| **New models from picked images** | core `new_model_job`, `model_class_names`; GUI `new_model_page` | A `new_model` handoff job kept under `new_models/<job_id>/`: pick images, label in LabelImg (`training_launcher.launch_labelimg`), train from the base weights; tracked by the same job list as retraining | [Engineering Manual §5.3](../manuals/ENGINEERING_MANUAL.md#53-新模型) |
 | **Acceptance app** | `app/acceptance/{main,window,matrix_dialog,headless,color_revision_contract}.py`, `core/services/acceptance_*`, `model_acceptance.py` | Production-equivalent standalone acceptance; YOLO × color-revision matrix; headless deploy gate (called by Yolo11_auto_train's deploy) | [Model Combination Acceptance and Release](../model_lifecycle/MODEL_COMBINATION_ACCEPTANCE.md) and "Acceptance Evidence Layer" below |
-| **Engineering access** | `engineering_settings_page`, the PIN guard in `panels/control_panel.py`, `model_config_dialog` + `model_config_editor` | PIN-gated engineering, retraining and version controls | [Engineering Manual](../manuals/ENGINEERING_MANUAL.md) |
+| **Station screen** | GUI `panels/top_bar`, `panels/info_panel`, `panels/image_panel`, `panels/image_source_bar`, `verdict_presentation`, `image_queue`, `theme` | The operator screen: top bar (product selector, active release, 開線 chip, camera/light/auto-trigger state, records and console entries), verdict lamp with one row per check, the saved-image queue (pick, step, drag and drop) and the CIS colour and font tokens | [Operator Manual](../manuals/OPERATOR_MANUAL.md) |
+| **Engineering access** | `engineering_settings_page`, the PIN guard in `panels/control_panel.py`, `model_config_dialog` + `model_config_editor` | The PIN-gated engineering console (版本與上線, 模型補訓, 新模型, 設備與系統, 一般與安全); leaving it relocks | [Engineering Manual §5](../manuals/ENGINEERING_MANUAL.md#5-工程控制台) |
 | **Deployment preflight** | `tools/system_check/` (standalone exe), `check_runtime_environment`, `production_readiness_check`, `production_preflight`, `core/runtime_preflight.py` | Can this machine and this config run production? | [System Check](../../tools/system_check/README.md), [Go-Live Checklist](../operations/PRODUCTION_GO_LIVE_CHECKLIST.md) |
 
 ## Entrypoints
@@ -211,19 +212,25 @@ so tests can validate decisions without a camera or GPU.
 | `camera/preview/*` | Preview application and metrics; `camera/camera_preview.py` is the compatibility entrypoint |
 
 Packaged camera diagnostics are implemented in `GUI.py`, so they are available
-inside `yolo11_inference.exe`. Exposure is re-derived at startup and on station
-switch, for the session only; for illumination calibration see the subsystem map.
+inside `yolo11_inference.exe`. Exposure is re-derived only after the operator
+confirms the golden sample in the 開線校正 window, never at startup or on a station
+switch by itself. The result holds for the session only (a product change or a new
+camera session drops it) and is never written to config; for illumination
+calibration see the subsystem map.
 
 ## GUI Layer
 
 ```mermaid
 graph TD
-    MainWindow[DetectionSystemGUI<br/>QMainWindow + 5 mixins] --> Stack[workspace_stack]
-    Stack --> Inspect[Inspection page]
-    Stack --> Versions[InspectionVersionWorkspace]
+    MainWindow[DetectionSystemGUI<br/>QMainWindow + 6 mixins] --> Stack[workspace_stack]
+    Stack --> Inspect[Station screen<br/>StationTopBar, ImagePanel, InfoPanel]
     Stack --> Eng[EngineeringSettingsPage - PIN]
+    Eng --> Versions[版本與上線 page<br/>InspectionVersionWorkspace]
+    Eng --> Flow[模型補訓 page<br/>RetrainingFlowPage]
+    Eng --> NewModel[新模型 page<br/>NewModelPage]
     Stack --> History[InspectionHistoryPage]
-    Stack --> Training[TrainingWorkspacePage]
+    Stack --> Training[TrainingWorkspacePage<br/>retraining progress]
+    Stack --> Review[RetrainingWorkspaceHost<br/>data review and submit]
     MainWindow --> Controller[DetectionController]
     MainWindow --> Auto[AutoInspectionController]
     Controller --> Workers[QThread workers]
@@ -245,7 +252,9 @@ switches pages through
 `workspace_stack` and wires panels, controller actions and view updates. It
 coordinates UI state and must not implement inspection logic. Retraining,
 engineering settings and version controls sit behind the PIN-gated engineering
-page.
+page. The retraining progress (`TrainingWorkspacePage`) and review
+(`RetrainingWorkspaceHost`) pages are built on first use; opening either leaves
+the console and relocks it.
 
 ### `app/gui/controller.py`
 

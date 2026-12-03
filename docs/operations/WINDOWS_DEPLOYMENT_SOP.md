@@ -171,7 +171,7 @@ The current `main.py --type` CLI accepts only `yolo` and `anomalib`.
 ## 7. Evidence Collection
 
 The normal GUI path is `檢測紀錄 > 匯出 Excel` for reports and
-`工程設定 > 模型補訓` for reviewed retraining handoff. The commands below are
+`工程控制台 > 模型補訓` for reviewed retraining handoff. The commands below are
 engineering/PCBA pilot alternatives, not the primary operator workflow.
 
 After pilot inference has generated `Result\`, collect review evidence:

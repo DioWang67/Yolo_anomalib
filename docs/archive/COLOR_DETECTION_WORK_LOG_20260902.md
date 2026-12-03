@@ -3,6 +3,14 @@
 接手用。涵蓋 `yolo11_inference`、`Yolo11_auto_train` 與 workspace 三個 repo。
 **全部已修改、尚未 commit，也未 push。**
 
+> **這份文件是 2026-09-02 當下的紀錄，不是現行狀態（2026-12-01 移入 archive）。**
+> 文中的「尚未 commit」、分支、測試數與「目前 `stats-robust-v5`」都只當歷史讀；
+> 現行契約版本以 `core/color_baseline_contract.py` 的
+> `BASELINE_ALGORITHM_VERSION` 為準（撰寫本註記時為 `stats-robust-v6`）。
+> 文中「GUI 的顏色開線檢查」已改為 Golden Sample 比對，見
+> [Golden Sample 開線檢查](../operations/GOLDEN_SAMPLE_PREFLIGHT.md)；餘裕比對只剩
+> `tools/color_preflight.py`。
+
 上一份是 [`COLOR_DETECTION_WORK_LOG_20260827.md`](../archive/COLOR_DETECTION_WORK_LOG_20260827.md)，
 屬 `stats-robust-v4` 時代，只當歷史紀錄讀。
 

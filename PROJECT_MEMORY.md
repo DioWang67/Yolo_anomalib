@@ -92,13 +92,13 @@ Add confirmed project paths here as they become stable.
 
 Add environment details only when verified.
 
-- Python version: 3.10.18 in `D:\miniconda\envs\yolo_anomalib`
+- Python version: 3.11.17 in `D:\miniconda\envs\yolo_infer_py311` (the env `build_exe.bat` and the launchers use)
 - Main dependencies:
 - GPU / CUDA requirements:
 - Known working command:
 
 ```powershell
-D:\miniconda\envs\yolo_anomalib\python.exe -m pytest tests\test_yolo_inference_model.py
+D:\miniconda\envs\yolo_infer_py311\python.exe -m pytest tests\test_yolo_inference_model.py
 ```
 
 ## Decisions
