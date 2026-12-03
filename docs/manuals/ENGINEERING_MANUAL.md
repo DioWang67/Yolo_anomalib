@@ -786,6 +786,18 @@ python -m tools.production_preflight `
   這個路徑的檔案不存在時仍會停止。
 - `YOLO weights not found` 一直都是同樣的處理：還原或重新部署權重。
 
+anomalib 模型還要通過訓練專案寫的相容性戳記。從 2.0.1 起也比對 `input_transform`：工位會先把畫面
+letterbox 成 `imgsz`、補黑邊、存成 JPEG 才交給 anomalib，用別種影像訓練的模型會對每張畫面都打接近 1.0 分
+（規格書 GAP-19）。不符時同樣以 ERROR 結束：
+
+| 錯誤訊息開頭 | 原因 | 處理 |
+| --- | --- | --- |
+| `The model's compatibility stamp has no input_transform` | 模型包是 Yolo11_auto_train 0.5.0 以前打包的，例如 repo 內的 PCBA1/B | 用 0.5.0 以上重新訓練並部署 |
+| `The model was trained on a different picture than this station feeds it` | 訓練時的格式與工位不同，訊息會列出不同的欄位（例如 `size`） | 依欄位重新訓練；若是工位的 `imgsz` 被改過，改回原值 |
+
+建置驗證的 `--check-anomalib` 遇到這類模型只會列出「loads but the station refuses it」，不會讓建置失敗；
+其他戳記問題仍會讓建置失敗。
+
 禁止在支援 log 中記錄 API Token 或其他憑證。
 
 ## 16. 發布驗收
