@@ -16,8 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clearing old findings to lock the lower numbers in.
 - `CLAUDE.md`: the project's scope (the in-use path and what is frozen), a
   definition of done that requires one real run (image replay through the real
-  pipeline, a real window, or "not verified on the station"), and the
-  exception-handling and test rules the ratchet cannot check.
+  pipeline, a real window, or "not verified on the station") and a version
+  record made with the change (a `[Unreleased]` entry here plus an
+  `Unreleased` row in both RevisionNote workbooks, evidence filled in at the
+  time), and the exception-handling and test rules the ratchet cannot check.
 - 新模型 page in the engineering console: train a model from scratch on images
   picked from disk, without opening the training project's own window. Pick an
   existing product (its ordered classes are read from the deployed ONNX model)
