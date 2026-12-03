@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- An Anomalib model trained from a pretrained backbone (PatchCore or Padim with
+  `pre_trained: true`) could not load on an offline station. Rebuilding it
+  fetched the backbone's pretrained weights from the network before the
+  checkpoint replaced them, and failed with `LocalEntryNotFoundError`; the
+  development machine hid this because it has the weights cached.
+  `_load_model` now passes `pre_trained=False` to models that take it: the
+  weights come from the checkpoint and the score is identical. Offline with
+  empty caches, 2.0.1 failed 20/20 frames of a sandbox PatchCore and the fix
+  scored 20/20 with a maximum score difference of 0.0. EfficientAd takes no
+  such argument and is loaded as before.
+
 ## [2.0.1] - 2026-12-03
 
 PATCH on 2.0.0. The station refuses an Anomalib model whose stamp does not

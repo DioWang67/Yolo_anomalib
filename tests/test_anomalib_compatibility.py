@@ -188,3 +188,56 @@ def test_initialize_product_models_checks_every_area(init_runtime):
     cfg_ok = config(dict(STATION_640))
     runtime.initialize_product_models(cfg_ok, "P", station_input=STATION_640)
     assert runtime._is_initialized[("P", "A")] is True
+
+
+# ---- Offline stations: a pretrained backbone must not be fetched at load time ----
+
+
+class _RecordingModel:
+    """Stands in for an Anomalib model class; records how it was loaded."""
+
+    calls: list = []
+
+    def __init__(self, pre_trained: bool = True):
+        pass
+
+    @classmethod
+    def load_from_checkpoint(cls, path, **kwargs):
+        cls.calls.append(kwargs)
+        return cls()
+
+    def eval(self):
+        return self
+
+
+class _RecordingModelWithoutBackboneFlag(_RecordingModel):
+    calls: list = []
+
+    def __init__(self, model_size: str = "small"):
+        pass
+
+
+@pytest.fixture
+def fake_models(monkeypatch):
+    import types
+
+    module = types.SimpleNamespace(
+        WithBackbone=_RecordingModel, WithoutBackbone=_RecordingModelWithoutBackboneFlag
+    )
+    monkeypatch.setattr(runtime, "import_module", lambda name: module)
+    _RecordingModel.calls = []
+    _RecordingModelWithoutBackboneFlag.calls = []
+
+
+def test_a_model_with_a_backbone_is_loaded_without_fetching_pretrained_weights(fake_models):
+    # Padim and Patchcore take pre_trained. The checkpoint already holds the
+    # backbone's weights; pre_trained=True would download them first, which an
+    # offline station cannot do (LocalEntryNotFoundError, 2026-12-03).
+    runtime._load_model("fake.WithBackbone", "model.ckpt")
+    assert _RecordingModel.calls == [{"weights_only": True, "pre_trained": False}]
+
+
+def test_a_model_without_the_flag_is_loaded_as_before(fake_models):
+    # EfficientAd takes no pre_trained argument; passing one would fail.
+    runtime._load_model("fake.WithoutBackbone", "model.ckpt")
+    assert _RecordingModelWithoutBackboneFlag.calls == [{"weights_only": True}]

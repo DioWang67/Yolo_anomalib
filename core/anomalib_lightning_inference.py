@@ -17,6 +17,7 @@ here is a deliberate copy; every parameter comes from the stamp.
 """
 
 import hashlib
+import inspect
 import logging
 import os
 import sys
@@ -156,7 +157,15 @@ def _load_model(class_path: str, ckpt_path: str) -> Any:
     model_class = getattr(import_module(module_name), class_name)
     # These files are copied between machines; refuse anything that needs
     # arbitrary unpickling.
-    model = model_class.load_from_checkpoint(ckpt_path, weights_only=True)
+    load_kwargs: dict[str, Any] = {"weights_only": True}
+    # A backbone trained from pretrained weights records pre_trained=True, and
+    # rebuilding the model would fetch those weights from the network before
+    # the checkpoint overwrites them. An offline station cannot, so the load
+    # failed outright. The checkpoint already holds the backbone's weights;
+    # the score is identical either way (verified 2026-12-03).
+    if "pre_trained" in inspect.signature(model_class.__init__).parameters:
+        load_kwargs["pre_trained"] = False
+    model = model_class.load_from_checkpoint(ckpt_path, **load_kwargs)
     if model is None:
         raise ValueError(f"Failed to load checkpoint: {ckpt_path}")
     return model.eval()
