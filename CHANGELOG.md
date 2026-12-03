@@ -17,6 +17,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   PR #6, run 47025904641: 31 passed, 84.68% coverage), which the cut listed as
   not recorded.
 
+### Fixed
+- An Anomalib model trained on another picture than the station feeds it is
+  refused (spec GAP-19). The station letterboxes each frame to `imgsz` with
+  black bars and writes a JPEG before Anomalib sees it; a model trained on raw
+  frames scores every station frame near 1.0. Yolo11_auto_train 0.5.0 records
+  its training input in the stamp as `input_transform`, and the station now
+  compares it with what `infer()` feeds (`core/anomalib_station_input.py`). A
+  missing or different record is an ERROR naming the field and the fix, both
+  on a model switch and at inference. The PCBA1/B package in this repository
+  (trained on YOLO split images, no `input_transform`) is now refused; it was
+  already marked unusable. `--check-anomalib` lists such a model without
+  failing the build, as it still proves the bundle can load and score it; any
+  other refusal still fails it. When Anomalib could not initialize, the ERROR
+  now carries the reason instead of only "Anomalib 模型初始化失敗".
+
 ## [2.0.0] - 2026-12-03
 
 Cuts everything accumulated since 1.2.0 (2026-09-22) into one MAJOR release.

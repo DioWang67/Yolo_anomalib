@@ -38,7 +38,7 @@ class DummyLogger:
 class DummyBaseConfig:
     """提供最小可用設定物件，符合被測類別取用的屬性。"""
 
-    def __init__(self, imgsz=256, threshold=0.5, anomalib_cfg=None):
+    def __init__(self, imgsz=(256, 256), threshold=0.5, anomalib_cfg=None):
         self.imgsz = imgsz
         self.anomalib_config = (
             anomalib_cfg if anomalib_cfg is not None else {
@@ -61,7 +61,7 @@ def dummy_image_bright():
 
 @pytest.fixture
 def model(monkeypatch):
-    cfg = DummyBaseConfig(imgsz=256, threshold=0.5)
+    cfg = DummyBaseConfig(imgsz=(256, 256), threshold=0.5)
     m = AnomalibInferenceModel(config=cfg)
     m.logger = DummyLogger()
     # 為穩定性，避免 letterbox 改變 shape（保留流程但不更動像素）
@@ -106,7 +106,7 @@ def test_initialize_success(monkeypatch):
     cfg = DummyBaseConfig(anomalib_cfg={"threshold": 0.5})
     called = {"init": False}
 
-    def fake_initialize(config, product, area):
+    def fake_initialize(config, product, area, *, station_input):
         called["init"] = True
 
     monkeypatch.setattr(aim, "initialize", fake_initialize, raising=True)
@@ -159,7 +159,7 @@ def test_infer_auto_initialize_and_cleanup(monkeypatch, model, dummy_image_dark)
     """未初始化時會自動初始化；臨時檔應被刪除。"""
     called = {"init": 0, "infer": 0}
 
-    def fake_initialize(config, product, area):
+    def fake_initialize(config, product, area, *, station_input):
         called["init"] += 1
 
     def fake_infer(image_path, *a, **k):
@@ -239,7 +239,7 @@ def test_initialize_engine_raises_then_returns_false(monkeypatch):
     m = AnomalibInferenceModel(config=cfg)
     m.logger = DummyLogger()
 
-    def boom_initialize(config, product, area):
+    def boom_initialize(config, product, area, *, station_input):
         raise RuntimeError("init failed")
 
     monkeypatch.setattr(aim, "initialize", boom_initialize, raising=True)
@@ -288,3 +288,57 @@ def test_infer_cleanup_warning_when_remove_fails(
 #   --html=reports\test_report.html --self-contained-html ^
 #   --junitxml=reports\junit.xml ^
 #   --cov=core\anomalib_inference_model.py --cov-report=term-missing --cov-report=xml:reports\coverage.xml
+
+
+# ------------------ GAP-19: the model is checked against what infer() feeds it ------------------
+
+
+def test_initialize_passes_the_station_input_described_by_config_imgsz(monkeypatch):
+    from core.anomalib_station_input import station_input_transform
+
+    seen = {}
+
+    def fake_initialize(config, product, area, *, station_input):
+        seen["station_input"] = station_input
+
+    monkeypatch.setattr(aim, "initialize", fake_initialize, raising=True)
+    m = AnomalibInferenceModel(config=DummyBaseConfig(imgsz=(480, 640)))
+    m.logger = DummyLogger()
+
+    assert m.initialize("P", "A") is True
+    assert seen["station_input"] == station_input_transform((480, 640))
+
+
+def test_a_refused_model_makes_infer_fail_with_the_reason(monkeypatch, dummy_image_dark):
+    from core.anomalib_station_input import AnomalibInputMismatch
+
+    def refusing_initialize(config, product, area, *, station_input):
+        raise AnomalibInputMismatch("stamp has no input_transform")
+
+    monkeypatch.setattr(aim, "initialize", refusing_initialize, raising=True)
+    m = AnomalibInferenceModel(config=DummyBaseConfig(anomalib_cfg={"threshold": 0.5}))
+    m.logger = DummyLogger()
+
+    with pytest.raises(RuntimeError, match="no input_transform"):
+        m.infer(dummy_image_dark, product="P", area="A")
+
+
+def test_infer_paints_the_fill_the_station_declares(monkeypatch, dummy_image_dark):
+    from core.anomalib_station_input import STATION_INPUT_FILL
+
+    m = AnomalibInferenceModel(config=DummyBaseConfig())
+    m.logger = DummyLogger()
+    m.is_initialized = True
+    seen = {}
+
+    def spy_letterbox(img, size, fill_color):
+        seen["size"], seen["fill"] = size, fill_color
+        return img
+
+    monkeypatch.setattr(m.image_utils, "letterbox", spy_letterbox, raising=True)
+    monkeypatch.setattr(
+        aim, "lightning_inference", lambda *a, **k: {"anomaly_score": 0.1}, raising=True
+    )
+    m.infer(dummy_image_dark, product="P", area="A")
+
+    assert seen == {"size": (256, 256), "fill": STATION_INPUT_FILL}
