@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-03
+
+PATCH on 2.0.0. The station refuses an Anomalib model whose stamp does not
+record the picture it feeds the model (spec GAP-19). The only package this
+refuses is the PCBA1/B one in this repository, already marked unusable; 2.0.0
+already required packages from Yolo11_auto_train 0.5.0, which records it.
+
+In CI the executable's `--check-anomalib` stays import-only for PCBA1/B: the
+CI checkout holds a Git LFS pointer, not the checkpoint (as it has since
+2.0.0). A build from a checkout with the real file loads it and lists it as
+refused by the station; that was verified in source mode before the merge.
+
 ### Changed
 - ENGINEERING_MANUAL §15.2 lists the four model-file errors that GAP-02 turned
   into ERROR in 2.0.0, with the fix for each, and warns against switching a
