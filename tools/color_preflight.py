@@ -7,9 +7,10 @@ reads one inspection of that same board and reports whether every expected
 color still reads as itself, and how much threshold headroom is left compared
 with the day the reference was recorded.
 
-The same check is in the GUI under 燈光控制 > 顏色開線檢查, over the same
-service; this command is the engineer's way in, and the only way to see the
-trend across shifts.
+This margin check is no longer in the GUI: 燈光控制 > 顏色開線檢查 now opens
+the golden-sample comparison (docs/operations/GOLDEN_SAMPLE_PREFLIGHT.md),
+which is the daily line-start verdict. This command is an engineering
+diagnostic, and the only way to see the margin trend across shifts.
 
 It never writes a baseline. ``--record-reference`` writes only the reference
 margins, and only from a clean board, under a name.

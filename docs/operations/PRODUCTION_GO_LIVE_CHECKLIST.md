@@ -42,6 +42,7 @@ This checklist targets controlled PCBA inspection rollout. Passing it means the 
 - [ ] `save_original`, `save_annotated`, and `save_crops` are enabled.
 - [ ] `fail_on_unexpected` is enabled.
 - [ ] Camera, lens, lighting, and fixture settings are locked.
+- [ ] 已記錄 `calibration.target_luma`，並以 Golden Sample 通過開線校正。
 - [ ] Golden board images pass consistently.
 - [ ] Known NG samples fail with correct reason codes.
 - [ ] At least one shift-long dry run has review manifest output.

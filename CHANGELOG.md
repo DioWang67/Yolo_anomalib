@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-03
+
+Cuts everything accumulated since 1.2.0 (2026-09-22) into one MAJOR release.
+Three things that ran under 1.2.0 are refused by 2.0.0, and each needs one
+action before a station moves to it:
+
+- **anomalib 1.x model packages** are refused: they carry no compatibility
+  stamp. Retrain and package the model with Yolo11_auto_train 0.5.0, which
+  writes the stamp the station checks. The PCBA1/B package in this repository
+  is stamped but was trained on the YOLO split, so it scores every station
+  frame near 1.0; it stays `baseline_only` and must not be enabled.
+- **Python 3.10 environments** are rejected by the runtime gate. Use the
+  `yolo_infer_py311` environment (Python 3.11) or the 2.0.0 executable.
+- **Golden-sample baselines older than `golden-lab-registered-v5`** are
+  refused as 舊版格式. Rebuild each product's baseline once.
+
+Not validated on a running line: 開線校正, 模型補訓, 新模型, saved-image
+verification and the GAP-02 ERROR path are verified by tests, image replay and
+a sandbox, not on the production station. Whether the station already runs the
+Python 3.11 executable is not recorded.
+
 ### Added
 - Guardrail lint ratchet: CI now counts swallowed exceptions (`BLE001`, `S110`,
   `S112`, `E722`), oversized functions (`C901`, `PLR0912`, `PLR0915`) and
@@ -16,8 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clearing old findings to lock the lower numbers in.
 - `CLAUDE.md`: the project's scope (the in-use path and what is frozen), a
   definition of done that requires one real run (image replay through the real
-  pipeline, a real window, or "not verified on the station"), and the
-  exception-handling and test rules the ratchet cannot check.
+  pipeline, a real window, or "not verified on the station") and a version
+  record made with the change (a `[Unreleased]` entry here plus an
+  `Unreleased` row in both RevisionNote workbooks, evidence filled in at the
+  time, and a same-day version cut once a change to station behaviour is
+  merged), and the exception-handling and test rules the ratchet cannot check.
 - 新模型 page in the engineering console: train a model from scratch on images
   picked from disk, without opening the training project's own window. Pick an
   existing product (its ordered classes are read from the deployed ONNX model)
@@ -56,6 +80,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when the release pins the deployed weights. Weights are compared by
   SHA-256 (`core/services/deployment_liveness.py`). When the station state
   cannot be read, the view says it cannot confirm and never claims "live".
+- `yolo11_inference.exe --check-anomalib` imports the bundled anomalib and
+  verifies every packaged model. verify_build.py runs it as a required step.
+- `annotate_info_panel` (global config, default `true`) and a matching
+  "Show info panel" switch in the engineering panel's 顯示與輸出 group. Turning
+  it off leaves the text summary off the saved annotated image while every
+  box-level cue stays: each failing target still carries its own reason
+  caption, so what failed and why remains on the picture; what goes is the
+  run-wide summary that was covering a large part of a small frame.
+
+  It is a display setting only -- the panel lines are still computed, no
+  verdict or pipeline step changes, and NG evidence crops, the metadata
+  snapshot and the Excel row are untouched. Because the panel is drawn at save
+  time rather than composited at view time, results already on disk keep the
+  panel they were saved with. The key is deliberately absent from the model
+  config key allowlists: it is a station-wide display choice and must not ride
+  along with a model release.
+
+  The switch is held as a session override on `DetectionSystem` and re-applied
+  wherever the config reaches the result sink, because `load_model_configs`
+  rebuilds the active config from the pristine base config on every model
+  switch and `reload_model_settings` re-reads that base config from YAML. A
+  value written straight onto the active config would have survived only until
+  the next switch, which is to say until the next inspection.
+
+- A failure caption is now centered on the target it names and carries a
+  pointer tail into that target's near edge. A caption is several times wider
+  than the small box it describes, so left-aligning it left the caption
+  stretching across its neighbours, and the eye assigns a label to whatever
+  sits under its middle -- on a row of connectors it was genuinely unclear
+  which box a caption belonged to. The tail settles the cases centering cannot:
+  a caption pushed aside by a neighbour, or clamped by the frame edge, no
+  longer sits over its own target at all.
+
+- Box captions drop the reason code when a lone reason's detail already reads
+  as the whole story: an out-of-order wire is captioned `#1 NG exp=Orange`
+  rather than `#1 NG SEQUENCE exp=Orange`. The code returns as soon as a target
+  fails more than one check, so a detail is never printed under a heading it
+  does not belong to, and the panel summary and NG crop filenames name it
+  either way.
 
 ### Changed
 - Verifying with saved images no longer goes through the engineering console.
@@ -76,7 +139,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   row per check with a ✓ / ✕ glyph and where it failed (for example
   「位置 1、3 不符（應為 Red、Orange）」), the next action, the start button,
   the auto-trigger switch and the shift counters. Language and model type
-  moved to Engineering → 設備與系統 → 一般設定. The screen fits a 1366x768
+  moved to Engineering → 一般與安全 → 一般設定. The screen fits a 1366x768
   panel: the column tightens on short screens and long verdict lists scroll.
 - Colours and fonts come from the company CIS through one module
   (`app/gui/theme.py`): SINBON Blue for the primary action; CIS green, red and
@@ -116,8 +179,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `OMP_WAIT_POLICY=PASSIVE` is set before torch loads (GUI.py, main.py). torch
   2.13's spin-waiting OpenMP threads put 10-25 ms spikes on YOLO
   post-processing next to ONNX Runtime.
-- `yolo11_inference.exe --check-anomalib` imports the bundled anomalib and
-  verifies every packaged model. verify_build.py runs it as a required step.
 - Launchers and docs use the `yolo_infer_py311` conda env. The runtime gate
   and the system check accept only Python 3.11 with the new pins, and CI's
   ubuntu leg moved to 3.11 on the lockfile.
@@ -230,7 +291,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   say "the deployed files" even where a release pins another config.
 
 - The engineering console is laid out as pages, not a tab strip: a fixed
-  side navigation (版本與上線, 模型補訓, 設備與系統, and a new 一般與安全
+  side navigation (版本與上線, 模型補訓, 新模型, 設備與系統, and a new 一般與安全
   page for language, model type and PIN) replaces the tabs, whose bar
   shifted whenever a page grew a preview. The calibration live preview moved
   from above every page into the auto-trigger calibration it serves; action
@@ -266,45 +327,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The window's minimum height followed the tallest page (inspection records,
   about 730 px) even on the inspection screen, so on a 1366x768 panel the
   status bar sat below the bottom of the screen.
-
-### Added
-- `annotate_info_panel` (global config, default `true`) and a matching
-  "Show info panel" switch in the engineering panel's 顯示與輸出 group. Turning
-  it off leaves the text summary off the saved annotated image while every
-  box-level cue stays: each failing target still carries its own reason
-  caption, so what failed and why remains on the picture; what goes is the
-  run-wide summary that was covering a large part of a small frame.
-
-  It is a display setting only -- the panel lines are still computed, no
-  verdict or pipeline step changes, and NG evidence crops, the metadata
-  snapshot and the Excel row are untouched. Because the panel is drawn at save
-  time rather than composited at view time, results already on disk keep the
-  panel they were saved with. The key is deliberately absent from the model
-  config key allowlists: it is a station-wide display choice and must not ride
-  along with a model release.
-
-  The switch is held as a session override on `DetectionSystem` and re-applied
-  wherever the config reaches the result sink, because `load_model_configs`
-  rebuilds the active config from the pristine base config on every model
-  switch and `reload_model_settings` re-reads that base config from YAML. A
-  value written straight onto the active config would have survived only until
-  the next switch, which is to say until the next inspection.
-
-- A failure caption is now centered on the target it names and carries a
-  pointer tail into that target's near edge. A caption is several times wider
-  than the small box it describes, so left-aligning it left the caption
-  stretching across its neighbours, and the eye assigns a label to whatever
-  sits under its middle -- on a row of connectors it was genuinely unclear
-  which box a caption belonged to. The tail settles the cases centering cannot:
-  a caption pushed aside by a neighbour, or clamped by the frame edge, no
-  longer sits over its own target at all.
-
-- Box captions drop the reason code when a lone reason's detail already reads
-  as the whole story: an out-of-order wire is captioned `#1 NG exp=Orange`
-  rather than `#1 NG SEQUENCE exp=Orange`. The code returns as soon as a target
-  fails more than one check, so a detail is never printed under a heading it
-  does not belong to, and the panel summary and NG crop filenames name it
-  either way.
 
 ## [1.2.0] - 2026-09-22
 
@@ -738,8 +760,6 @@ and Cable1/A's `stable_frames` reduction.
   model travels with its version-matched model config because the override
   cannot be staged without one. Nothing here activates or edits a color
   version.
-
-### Fixed
 - Color ROIs are now cropped by a shared, config-driven `ColorRoiPolicy`
   instead of by each caller's own margins. Cable1/A insets 20% from each side
   horizontally, nothing vertically, with an 8 px floor, because the wires run

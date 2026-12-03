@@ -18,10 +18,12 @@
 | 需求 | 主文件 | 補充文件 |
 | --- | --- | --- |
 | 日常檢測、紀錄、Excel、異常複核 | [操作者手冊](manuals/OPERATOR_MANUAL.md) | [資料庫](data/INSPECTION_DATABASE.md) |
-| 工程設定、補訓、部署與恢復 | [工程維運手冊](manuals/ENGINEERING_MANUAL.md) | [訓練閉環](../../Yolo11_auto_train/docs/SEAMLESS_WORKFLOW.md) |
+| 工程控制台、補訓、部署與恢復 | [工程維運手冊](manuals/ENGINEERING_MANUAL.md) | [訓練閉環](../../Yolo11_auto_train/docs/SEAMLESS_WORKFLOW.md) |
 | 顏色誤殺與門檻校正 | [顏色覆核與校正](model_lifecycle/COLOR_REVIEW_CALIBRATION.md) | [誤判 SOP](operations/MISJUDGE_TRIAGE_SOP.md) |
 | 模型／顏色組合驗收 | [模型組合驗收與發布](model_lifecycle/MODEL_COMBINATION_ACCEPTANCE.md) | [發布與回滾](operations/RELEASE_ROLLBACK_SOP.md) |
-| 模型命名、版本切換與回復 | [模型版本指南](model_lifecycle/MODEL_VERSION_GUIDE.md) | [發布與回滾](operations/RELEASE_ROLLBACK_SOP.md) |
+| 版本切換與回復 | [模型組合驗收與發布 §6](model_lifecycle/MODEL_COMBINATION_ACCEPTANCE.md#6-啟用與回滾) | [發布與回滾](operations/RELEASE_ROLLBACK_SOP.md)；舊[模型版本指南](archive/MODEL_VERSION_GUIDE.md)已封存（設定鍵未被讀取） |
+| 用挑選的圖片訓練新模型 | [工程維運手冊 §5.3 新模型](manuals/ENGINEERING_MANUAL.md#53-新模型) | [§6 新產品或新工位](manuals/ENGINEERING_MANUAL.md#6-新產品或新工位) |
+| 沒有相機時用圖片檢測 | [操作者手冊 §4.1](manuals/OPERATOR_MANUAL.md#41-沒有相機時用圖片檢測) | [工程維運手冊 §5.4](manuals/ENGINEERING_MANUAL.md#54-設備與系統) |
 | Windows 現場部署 | [Windows 部署 SOP](operations/WINDOWS_DEPLOYMENT_SOP.md) | [上線檢查表](operations/PRODUCTION_GO_LIVE_CHECKLIST.md) |
 | 新機器能不能跑、跑多快 | [部署前置檢查工具](../tools/system_check/README.md) | `tools/system_check/system_check.exe` |
 | 相機 Runtime／取像問題 | [相機診斷](operations/CAMERA_RUNTIME_DIAGNOSTICS.md) | `tools/diagnostics/diagnose_camera.bat` |
@@ -35,8 +37,9 @@
 | 驗收證據綁定與跨行程互斥 | [安全設計 §1.1／§1.2](architecture/SECURITY.md) | [模組架構：驗收證據層](architecture/MODULE_ARCHITECTURE_ZH_TW.md) |
 | 受限裝置 runtime 評估 | [Firmware Runtime Plan](architecture/FIRMWARE_RUNTIME_PLAN.md) | 需以 benchmark gate 決定 |
 | 門檻／模型／保存政策歷程 | [Calibration Change Log](records/CALIBRATION_CHANGE_LOG.md) | 只追加，不覆寫歷史 |
-| 顏色檢測接手／目前未完事項 | [顏色工作紀錄 2026-09-02](records/COLOR_DETECTION_WORK_LOG_20260902.md) | [2026-08-27（v4 時代，歷史）](archive/COLOR_DETECTION_WORK_LOG_20260827.md) |
-| 開線前顏色檢查 | [誤判 SOP §9](operations/MISJUDGE_TRIAGE_SOP.md) | `tools/color_preflight.py --trend` |
+| Cable1/A `stats-robust-v6` 補正（一次性作業） | [Cable1/A v6 補正作業清單](model_lifecycle/CABLE1_A_V6_REGULARIZATION.md) | [模型組合驗收與發布](model_lifecycle/MODEL_COMBINATION_ACCEPTANCE.md) |
+| 顏色檢測歷史紀錄（v5／v4 時代，已封存） | [顏色工作紀錄 2026-09-02（歷史）](archive/COLOR_DETECTION_WORK_LOG_20260902.md) | [2026-08-27（v4 時代，歷史）](archive/COLOR_DETECTION_WORK_LOG_20260827.md) |
+| 開線校正與顏色開線檢查 | [操作者手冊 §2](manuals/OPERATOR_MANUAL.md#2-開機與班前檢查)／[Golden Sample 開線檢查](operations/GOLDEN_SAMPLE_PREFLIGHT.md) | [工程維運手冊 §5.6](manuals/ENGINEERING_MANUAL.md#56-開線校正)；舊餘裕比對 CLI 見[誤判 SOP §9](operations/MISJUDGE_TRIAGE_SOP.md#9-顏色開線檢查) |
 
 ## 目錄責任
 
@@ -56,7 +59,7 @@
 英文版是原始版本；中文版為翻譯，兩份逐列對應，日期、版本號、commit hash、檔案路徑、
 執行 ID、測試數量與狀態碼（PASS／BLOCKED／NOT RECORDED）在兩份中完全相同，以便對照。
 兩份都要更新；若內容不一致，以英文版為準。
-系統畫面顯示版本的唯一來源是 `core/_version.py`，目前正式版為 `1.2.0`。
+系統畫面顯示版本的唯一來源是 `core/_version.py`，目前正式版為 `2.0.0`。
 
 ## 上線界線
 

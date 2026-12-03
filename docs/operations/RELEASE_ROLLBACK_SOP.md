@@ -27,7 +27,11 @@ releases\
   2026-07-08_PCBA1_A_pilot\
 ```
 
-Recommended model artifact naming is defined in `docs/model_lifecycle/MODEL_VERSION_GUIDE.md`.
+Model weights are named and versioned by Yolo11_auto_train's deploy:
+`weights\<Product>_<Area>_v<x.y.z>_<YYYYMMDD>.<pt|onnx>` with a `.manifest.yaml`,
+plus a config snapshot under `versions\`. The older naming guide is archived at
+[`docs/archive/MODEL_VERSION_GUIDE.md`](../archive/MODEL_VERSION_GUIDE.md); its
+`model_version:` / `weights_path:` config keys are not read by the runtime.
 When existing products still use `best.pt`, keep a checksum and copy of the
 validated file in the release folder until the product is migrated to versioned
 weights.
@@ -113,6 +117,13 @@ Rollback is required when:
 - golden board repeatability regresses;
 - known NG samples no longer fail with expected reason codes;
 - review manifest shows unacceptable false pass or false fail behavior.
+
+A product with an active inspection release runs the model, config and colour
+artifacts that release pins, not whatever is in its `models\` folder. When only
+the model/colour combination is wrong, roll it back in the GUI instead of
+swapping files: `工程控制台 > 版本與上線 > 4 上線與回退` → `回退至前一正式組合`
+(see [Model Combination Acceptance §6](../model_lifecycle/MODEL_COMBINATION_ACCEPTANCE.md#6-啟用與回滾)).
+Use the folder-level steps below when the application bundle itself must go back.
 
 Steps:
 

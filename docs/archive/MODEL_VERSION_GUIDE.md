@@ -1,5 +1,13 @@
 # Model Version Management Guide
 
+> **已封存（2026-12-01），不作為現行操作依據。** 本文的 `model_version:`、
+> `weights_path:`、`min_supported_version:` 設定鍵從未被執行期讀取，「修改
+> config.yaml 回滾」也不會生效。現行做法：權重由 Yolo11_auto_train 的 deploy
+> 版本化命名並附 manifest；切換與回滾在`工程控制台 > 版本與上線`以完整檢測組合
+> 為單位進行，見
+> [模型組合驗收與發布](../model_lifecycle/MODEL_COMBINATION_ACCEPTANCE.md)與
+> [發布與回滾 SOP](../operations/RELEASE_ROLLBACK_SOP.md)。
+
 ## Overview
 本專案採用 **Git LFS + 語義化版本命名** 策略管理模型權重，確保版本可追溯、可回滾。
 

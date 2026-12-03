@@ -1,5 +1,10 @@
 # Project TODO
 
+> **Archived 2026-12-01; superseded.** Moved from the repository root. The
+> branch status and readiness notes below describe 2026-05-18 and are not
+> current. Current work is tracked in `CHANGELOG.md` [Unreleased] and the
+> revision note workbook indexed in `docs/DOCUMENTATION_INDEX.md`.
+
 This list tracks the path from YOLO inference tooling toward a production-ready PCBA inspection workflow. Keep implementation small and verifiable; promote items only when there is real code or validated process behind them.
 
 ## Current Branch Status

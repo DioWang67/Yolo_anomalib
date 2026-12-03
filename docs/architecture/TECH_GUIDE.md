@@ -279,8 +279,12 @@
 
 ### 9.1 CLI
 
-* 支援：單張/資料夾、輸出到 Excel/CSV、保存標註影像、調參（conf/iou/size/device）。
-* 參數命名慣例：`--product --area --type --input --output --conf --iou --imgsz --device`。
+* `main.py` 只有四個參數：`--product`、`--area`、`--type {yolo,anomalib}`、`--image`。
+  三者（產品／區域／類型）都給時執行一次檢測：有 `--image` 讀該檔，否則用相機取像；
+  缺任一項則進入互動模式。沒有資料夾批次、`--output`、`--conf`／`--iou`／`--imgsz`／
+  `--device` 參數；門檻與裝置寫在模型 `config.yaml`，輸出目錄由設定決定。
+* Fusion 不在 CLI（`--type` 沒有 `fusion`）；封裝診斷參數（`--check-hikrobot-runtime`
+  等）屬於 `GUI.py`／`yolo11_inference.exe`，不是 `main.py`。
 
 ### 9.2 GUI（PyQt）
 
