@@ -206,9 +206,16 @@ class ModelManager:
             from core.anomalib_lightning_inference import (
                 initialize_product_models as _anoma_init,
             )
+            from core.anomalib_station_input import station_input_transform
 
             anomalib_cfg = config.anomalib_config or {}
-            _anoma_init(anomalib_cfg, product)
+            # A model trained on another picture than infer() feeds it is
+            # refused here, so the switch fails instead of judging (GAP-19).
+            _anoma_init(
+                anomalib_cfg,
+                product,
+                station_input=station_input_transform(config.imgsz),
+            )
             self.logger.logger.info(f"Anomalib models initialized for {product}")
         except Exception as e:
             self.logger.logger.error(f"Anomalib init failed for {product}: {str(e)}")

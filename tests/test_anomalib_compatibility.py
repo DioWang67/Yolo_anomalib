@@ -96,3 +96,95 @@ def test_an_untrustworthy_stamp_is_refused(checkpoint, stamp_for, message):
 def test_a_patch_release_of_anomalib_is_still_compatible(checkpoint, monkeypatch):
     monkeypatch.setattr(runtime.metadata, "version", lambda name: "2.7.3")
     runtime._check_stamp(_stamp(checkpoint), "anomalib.models.EfficientAd", str(checkpoint))
+
+
+# ---- GAP-19: the stamp must record the picture the station feeds the model ----
+
+from core.anomalib_station_input import (  # noqa: E402
+    AnomalibInputMismatch,
+    station_input_transform,
+)
+
+STATION_640 = station_input_transform((640, 640))
+
+
+@pytest.fixture
+def init_runtime(monkeypatch, tmp_path):
+    """initialize() with the load and probe stubbed; those are covered above."""
+    monkeypatch.setattr(runtime, "_models", {})
+    monkeypatch.setattr(runtime, "_is_initialized", {})
+    monkeypatch.setattr(runtime, "_thresholds", {})
+    monkeypatch.setattr(runtime, "_check_stamp", lambda stamp, class_path, ckpt: None)
+    loads = []
+    monkeypatch.setattr(
+        runtime, "_load_model", lambda class_path, ckpt: loads.append(ckpt) or object()
+    )
+    monkeypatch.setattr(runtime, "_check_probe", lambda model, stamp: 0.0)
+    ckpt = tmp_path / "model.ckpt"
+    ckpt.write_bytes(b"weights")
+
+    def config(input_transform):
+        stamp = {"runtime": {"anomalib": "2.7.0"}}
+        if input_transform is not None:
+            stamp["input_transform"] = input_transform
+        return {
+            "output": str(tmp_path / "out"),
+            "model": {"class_path": "anomalib.models.Padim"},
+            "compatibility": stamp,
+            "models": {"P": {"A": {"ckpt_path": str(ckpt)}}},
+        }
+
+    return config, loads
+
+
+def test_initialize_accepts_a_model_trained_on_the_station_input(init_runtime):
+    config, _ = init_runtime
+    runtime.initialize(config(dict(STATION_640)), "P", "A", station_input=STATION_640)
+    assert runtime._is_initialized[("P", "A")] is True
+
+
+def test_initialize_refuses_a_model_without_input_transform_and_keeps_it_out(init_runtime):
+    config, loads = init_runtime
+    with pytest.raises(AnomalibInputMismatch, match="no input_transform"):
+        runtime.initialize(config(None), "P", "A", station_input=STATION_640)
+    # Refused after the load and probe ran, so --check-anomalib still proves the
+    # bundle can load and score it; but it is never cached for inspection.
+    assert loads, "the load and probe should run before the input check"
+    assert ("P", "A") not in runtime._models
+    assert not runtime._is_initialized.get(("P", "A"))
+
+
+def test_initialize_refuses_a_model_trained_on_another_size(init_runtime):
+    config, _ = init_runtime
+    with pytest.raises(AnomalibInputMismatch, match="size"):
+        runtime.initialize(
+            config(station_input_transform((256, 256))), "P", "A", station_input=STATION_640
+        )
+
+
+def test_a_cached_model_is_checked_again_when_the_station_input_changes(init_runtime):
+    config, loads = init_runtime
+    cfg = config(dict(STATION_640))
+    runtime.initialize(cfg, "P", "A", station_input=STATION_640)
+    runtime.initialize(cfg, "P", "A", station_input=STATION_640)  # cached: no reload
+    assert len(loads) == 1
+    with pytest.raises(AnomalibInputMismatch, match="size"):
+        runtime.initialize(cfg, "P", "A", station_input=station_input_transform((320, 320)))
+
+
+def test_initialize_has_no_default_station_input(init_runtime):
+    # No silent default: every caller must say what it feeds the model.
+    config, _ = init_runtime
+    with pytest.raises(TypeError):
+        runtime.initialize(config(dict(STATION_640)), "P", "A")
+
+
+def test_initialize_product_models_checks_every_area(init_runtime):
+    config, _ = init_runtime
+    cfg = config(None)
+    cfg["models"]["P"]["B"] = dict(cfg["models"]["P"]["A"])
+    with pytest.raises(AnomalibInputMismatch):
+        runtime.initialize_product_models(cfg, "P", station_input=STATION_640)
+    cfg_ok = config(dict(STATION_640))
+    runtime.initialize_product_models(cfg_ok, "P", station_input=STATION_640)
+    assert runtime._is_initialized[("P", "A")] is True

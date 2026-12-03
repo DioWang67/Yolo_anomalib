@@ -664,3 +664,28 @@ def test_model_manager_rejects_output_dir_outside_injected_root(
 
     with pytest.raises(SecurityError):
         manager.switch(base_config, product="PCBA1", area="A", inference_type="yolo")
+
+
+def test_anomalib_preload_tells_the_runtime_what_the_station_feeds(monkeypatch):
+    """Spec GAP-19: the model switch refuses a model trained on another picture.
+
+    The runtime module is replaced so this file still never imports Torch.
+    """
+    from core.anomalib_station_input import station_input_transform
+
+    seen = {}
+    fake_runtime = types.ModuleType("core.anomalib_lightning_inference")
+
+    def fake_initialize_product_models(config, product, *, station_input):
+        seen.update(product=product, station_input=station_input)
+
+    fake_runtime.initialize_product_models = fake_initialize_product_models
+    monkeypatch.setitem(sys.modules, "core.anomalib_lightning_inference", fake_runtime)
+    config = DetectionConfig(
+        weights="", enable_anomalib=True, imgsz=(480, 640), anomalib_config={"models": {}}
+    )
+    manager = ModelManager(DetectionLogger(), engine_factory=_FakeInferenceEngine)
+
+    manager._initialize_product_models(config, "PCBA1")
+
+    assert seen == {"product": "PCBA1", "station_input": station_input_transform((480, 640))}

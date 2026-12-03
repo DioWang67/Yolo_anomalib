@@ -220,29 +220,23 @@ def _check_camera_grab() -> int:
             print(f"DestroyHandle: ret={_ret_text(ret)}")
 
 
-def _is_lfs_pointer(path: Path) -> bool:
-    """A checkout without Git LFS leaves a small text pointer instead of the file."""
-    if path.stat().st_size > 1024:
-        return False
-    return path.read_bytes().startswith(b"version https://git-lfs")
-
-
 def _check_anomalib() -> int:
     """Import the bundled Anomalib stack and verify every packaged model.
 
     verify_build.py runs this inside the built exe: a broken or partial
     Anomalib bundle otherwise passes the build and fails on the line the first
-    time an operator selects the anomalib backend. Each packaged model goes
-    through the same stamp check, weights-only load and probe re-score that
-    initialize() applies at runtime.
+    time an operator selects the anomalib backend. The work is in
+    core/anomalib_package_check.py: every package goes through the station's
+    own initialize(). A model the station refuses only because it was trained
+    on another picture (spec GAP-19) is listed, not fatal; any other refusal
+    fails the check.
     """
     from core.runtime_preflight import preload_onnxruntime_before_gui
 
     preload_onnxruntime_before_gui()
     try:
-        import yaml
-
         from core import anomalib_lightning_inference as anomalib_runtime
+        from core.anomalib_package_check import verify_packaged_models
     except Exception as exc:  # report any import failure, this is the whole check
         print(f"Anomalib preflight failed: import: {exc}", file=sys.stderr)
         return 1
@@ -251,28 +245,13 @@ def _check_anomalib() -> int:
         app_root = Path(sys.executable).resolve().parent
     else:
         app_root = Path(__file__).resolve().parent
-    verified, skipped = [], []
-    for config_path in sorted((app_root / "models").glob("*/*/anomalib/config.yaml")):
-        product, area = config_path.parts[-4], config_path.parts[-3]
-        loaded = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-        config = dict(loaded.get("anomalib_config") or {})
-        model_cfg = dict(((config.get("models") or {}).get(product) or {}).get(area) or {})
-        ckpt = app_root / str(model_cfg.get("ckpt_path", ""))
-        if not ckpt.is_file() or _is_lfs_pointer(ckpt):
-            skipped.append(f"{product}/{area}")
-            continue
-        model_cfg["ckpt_path"] = str(ckpt)
-        config["models"] = {product: {area: model_cfg}}
-        try:
-            anomalib_runtime.initialize(config=config, product=product, area=area)
-        except Exception as exc:
-            print(f"Anomalib preflight failed: {product}/{area}: {exc}", file=sys.stderr)
-            return 1
-        verified.append(f"{product}/{area}")
-    print(
-        f"Anomalib preflight OK (verified: {', '.join(verified) or 'none'}; "
-        f"no checkpoint file, import only: {', '.join(skipped) or 'none'})"
-    )
+    try:
+        report = verify_packaged_models(app_root, anomalib_runtime.initialize)
+    except Exception as exc:  # any refusal fails the build check; say which and why
+        where = "; ".join(getattr(exc, "__notes__", ())) or "anomalib package"
+        print(f"Anomalib preflight failed: {where}: {exc}", file=sys.stderr)
+        return 1
+    print(report.summary())
     return 0
 
 

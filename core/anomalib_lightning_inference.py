@@ -22,12 +22,14 @@ import os
 import sys
 import threading
 import time
+from collections.abc import Mapping
 from importlib import import_module, metadata
 from typing import Any, cast
 
 import cv2
 import numpy as np
 
+from core.anomalib_station_input import check_input_transform
 from core.services.results.path_manager import ResultPathManager
 from core.station_data import load_station_data_paths
 
@@ -164,7 +166,17 @@ def initialize(
     config: dict[str, Any] | None = None,
     product: str | None = None,
     area: str | None = None,
+    *,
+    station_input: Mapping[str, Any],
 ) -> None:
+    """Load and verify the packaged model for ``product``/``area``.
+
+    ``station_input`` describes the picture the caller will feed the model
+    (``core.anomalib_station_input.station_input_transform``). It has no
+    default on purpose: a model trained on another picture is refused here
+    (spec GAP-19), after the load and probe so ``--check-anomalib`` still
+    proves the bundle can score it, and before it is cached for inspection.
+    """
     global _output_dir, _current_product, _current_area, _current_ckpt_path
 
     if config is None:
@@ -176,6 +188,8 @@ def initialize(
 
     with _initialization_lock:
         if _is_initialized.get(model_key):
+            # The station's input may have changed since it was cached (imgsz).
+            check_input_transform(_models[model_key]["stamp"], station_input)
             prior_ckpt = _models[model_key]["ckpt_path"]
             logger.info(
                 f"Models for {product},{area} already initialized; checkpoint: {prior_ckpt}. "
@@ -214,13 +228,15 @@ def initialize(
             logger.info(f"Loading checkpoint: {ckpt_path}, model type: {class_path}")
             model = _load_model(class_path, str(ckpt_path))
             probe_score = _check_probe(model, stamp)
+            check_input_transform(stamp, station_input)
             logger.info(
                 f"Compatibility stamp verified (anomalib {stamp['runtime']['anomalib']}, "
-                f"probe {probe_score:.6f})"
+                f"probe {probe_score:.6f}, input {station_input.get('kind')} "
+                f"{station_input.get('size')})"
             )
 
             _thresholds[model_key] = threshold
-            _models[model_key] = {"model": model, "ckpt_path": ckpt_path}
+            _models[model_key] = {"model": model, "ckpt_path": ckpt_path, "stamp": stamp}
             _output_dir = output_dir.replace("YYYYMMDD", time.strftime("%Y%m%d"))
             os.makedirs(_output_dir, exist_ok=True)
 
@@ -245,6 +261,8 @@ def initialize(
 def initialize_product_models(
     config: dict[str, Any] | None = None,
     product: str | None = None,
+    *,
+    station_input: Mapping[str, Any],
 ) -> None:
     if config is None:
         raise ValueError("config is required for initialize_product_models()")
@@ -257,7 +275,7 @@ def initialize_product_models(
 
     logger.info(f"Initializing Anomalib models for all areas of {product}")
     for area_name in models_cfg[product]:
-        initialize(config, product, area_name)
+        initialize(config, product, area_name, station_input=station_input)
 
 
 def lightning_inference(

@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 
 from core.anomalib_lightning_inference import initialize, lightning_inference
+from core.anomalib_station_input import STATION_INPUT_FILL, station_input_transform
 from core.base_model import BaseInferenceModel
 from core.utils import ImageUtils
 
@@ -25,6 +26,9 @@ class AnomalibInferenceModel(BaseInferenceModel):
         # Reuse a stable temp file path to avoid frequent creation/deletion
         self._tmp_path = os.path.join(
             tempfile.gettempdir(), f"anomalib_infer_{os.getpid()}.jpg")
+        # Why the last initialize() failed, so infer() can say it instead of
+        # a bare "init failed" (the model may have been refused, spec GAP-19).
+        self._init_error: str | None = None
 
     def initialize(self, product: str = None, area: str = None) -> bool:
         """Initializes the Anomalib model and Lightning inference engine.
@@ -43,13 +47,22 @@ class AnomalibInferenceModel(BaseInferenceModel):
             anomalib_config = self.config.anomalib_config
             if not anomalib_config:
                 raise ValueError("Anomalib 配置缺失")
-            initialize(config=anomalib_config, product=product, area=area)
+            # The picture infer() hands Anomalib; a model trained on another
+            # one is refused (spec GAP-19).
+            initialize(
+                config=anomalib_config,
+                product=product,
+                area=area,
+                station_input=station_input_transform(self.config.imgsz),
+            )
             self.is_initialized = True
+            self._init_error = None
             self.logger.logger.info(
                 f"Anomalib 模型初始化成功 (產品: {product}, 區域: {area})"
             )
             return True
         except Exception as e:
+            self._init_error = str(e)
             self.logger.logger.error(f"Anomalib 模型初始化失敗: {str(e)}")
             return False
 
@@ -73,7 +86,9 @@ class AnomalibInferenceModel(BaseInferenceModel):
         if not self.is_initialized:
             self.initialize(product, area)
             if not self.is_initialized:
-                raise RuntimeError("Anomalib 模型初始化失敗")
+                raise RuntimeError(
+                    f"Anomalib 模型初始化失敗: {self._init_error or 'unknown reason'}"
+                )
 
         tmp_path = None
         try:
@@ -82,7 +97,7 @@ class AnomalibInferenceModel(BaseInferenceModel):
             processed_image = self.image_utils.letterbox(
                 cv2.cvtColor(image, cv2.COLOR_BGR2RGB),
                 size=self.config.imgsz,
-                fill_color=(0, 0, 0),
+                fill_color=STATION_INPUT_FILL,
             )
 
             tmp_path = self._tmp_path
