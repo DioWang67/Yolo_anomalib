@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-03
+
+PATCH on 2.0.1. An Anomalib model trained from a pretrained backbone now loads
+on an offline station. This removes the station-side obstacle to the PatchCore
+model that separated Cable1/A boards in the 2026-12-02 sandbox; no such model
+is deployed yet.
+
 ### Fixed
 - An Anomalib model trained from a pretrained backbone (PatchCore or Padim with
   `pre_trained: true`) could not load on an offline station. Rebuilding it
