@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The RevisionNote records Yolo11_auto_train 0.6.0, which ships the pretrained
+  resnet18 so PatchCore trains offline, and the Cable1/A sandbox results: the
+  offline-trained PatchCore separates the labelled 2026-07-29 set (AUROC
+  0.987) but flags 33 of 36 recent normal frames, so its validation row is
+  marked BLOCKED until frames from several days after the 12-01 line-start
+  calibration are available.
+
 ## [2.0.2] - 2026-12-03
 
 PATCH on 2.0.1. An Anomalib model trained from a pretrained backbone now loads
