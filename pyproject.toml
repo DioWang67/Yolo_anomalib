@@ -147,7 +147,8 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "patch_gui2.py" = ["E501"]
 "MvImport/*" = ["E501", "F401", "F403"]
-"tests/*" = ["B011"]
+# S105-S107 only matter to tools/lint_ratchet.py: fake tokens in tests are not secrets.
+"tests/*" = ["B011", "S105", "S106", "S107"]
 
 [tool.mypy]
 python_version = "3.11"

@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Guardrail lint ratchet: CI now counts swallowed exceptions (`BLE001`, `S110`,
+  `S112`, `E722`), oversized functions (`C901`, `PLR0912`, `PLR0915`) and
+  hard-coded secrets (`S105`-`S107`) per file and fails when any count rises
+  above `tools/lint_baseline.json` (468 findings on 2026-12-02). `# noqa` does
+  not count as a fix. Run `python tools/lint_ratchet.py --update` after
+  clearing old findings to lock the lower numbers in.
+- `CLAUDE.md`: the project's scope (the in-use path and what is frozen), a
+  definition of done that requires one real run (image replay through the real
+  pipeline, a real window, or "not verified on the station"), and the
+  exception-handling and test rules the ratchet cannot check.
 - 新模型 page in the engineering console: train a model from scratch on images
   picked from disk, without opening the training project's own window. Pick an
   existing product (its ordered classes are read from the deployed ONNX model)
