@@ -52,7 +52,10 @@
    - `docs/yolo_inference_RevisionNote.xlsx` 與 `_ZH_TW.xlsx` 各加一列，版本欄寫 `Unreleased`，兩版逐列對應
      （日期、版本、commit、run ID、數字、狀態碼必須一致）。同主題的小修正可以併入已開著的 Unreleased 列。
    - 驗證證據當下填：commit、CI run ID、測試數、Python／torch／環境、實際執行的結果。沒有的寫 `NOT RECORDED`，不要猜。
-   - 切版時把 Unreleased 改成版本號，`core/_version.py` 是唯一的版本來源（見 `docs/DOCUMENTATION_INDEX.md`）。
+   - **升版**：會改到站上行為的 PR 合併進 main 後，當天切版。修正 → PATCH、新能力 → MINOR、不相容 → MAJOR
+     （政策見修訂紀錄的 Project Overview）。改 `core/_version.py`（唯一的版本來源），把 CHANGELOG 與兩本 Excel 的
+     Unreleased 改成版本號；Release Summary 一個版本只寫一列，細節留在 Engineering Log。只改文件、測試或 CI 的
+     變更不升版，留在 Unreleased 等下一次切版。
 
 由來：2026-10-19 到 12-01，訓練工作每次都靜默失敗，測試一直全綠。發版蓋掉站點曝光、部署後產線沒換模型、
 開機校正量錯板子，也都是真的跑了才發現。版本文件從 2026-09-22 到 12-03 一列都沒記，切 2.0.0 時只能從 commit

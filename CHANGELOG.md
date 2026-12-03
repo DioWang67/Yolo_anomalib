@@ -40,7 +40,8 @@ Python 3.11 executable is not recorded.
   pipeline, a real window, or "not verified on the station") and a version
   record made with the change (a `[Unreleased]` entry here plus an
   `Unreleased` row in both RevisionNote workbooks, evidence filled in at the
-  time), and the exception-handling and test rules the ratchet cannot check.
+  time, and a same-day version cut once a change to station behaviour is
+  merged), and the exception-handling and test rules the ratchet cannot check.
 - 新模型 page in the engineering console: train a model from scratch on images
   picked from disk, without opening the training project's own window. Pick an
   existing product (its ordered classes are read from the deployed ONNX model)
