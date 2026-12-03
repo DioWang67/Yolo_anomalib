@@ -745,7 +745,7 @@ class DetectionSystemGUI(
         area = self.area_combo.currentText().strip()
         inference_type = self.inference_combo.currentText().strip()
         if product and area:
-            bar.set_current_scope(product, area)
+            bar.set_current_scope(product, area, inference_type)
         bar.set_scope_enabled(self.product_combo.isEnabled())
         bar.set_auto_trigger(self.auto_mode_chk.isChecked())
 
@@ -771,10 +771,17 @@ class DetectionSystemGUI(
             str(pointer.get("mode") or ""),
         )
 
-    def _on_station_scope_selected(self, product: str, area: str) -> None:
-        """The top bar's product selector, routed through the atomic switch."""
-        if self._select_scope(product, area, "", reason="scope_change"):
-            self.log_message(f"切換產品：{product} / {area}")
+    def _on_station_scope_selected(
+        self, product: str, area: str, inference_type: str = ""
+    ) -> None:
+        """The top bar's product selector, routed through the atomic switch.
+
+        An entry for one of several model types carries it; "" keeps the
+        scope's first type.
+        """
+        if self._select_scope(product, area, inference_type, reason="scope_change"):
+            chosen = self.inference_combo.currentText()
+            self.log_message(f"切換產品：{product} / {area} / {chosen}")
 
     def _attach_retraining_flow_sources(self) -> None:
         """Give the retraining page its station sources, once."""
@@ -1287,6 +1294,17 @@ class DetectionSystemGUI(
         """Apply a quick-switch preset to the three selection combos atomically."""
         if self._select_scope(product, area, inf_type, reason="preset"):
             self.log_message(f"套用預設：{product} / {area} / {inf_type}")
+
+    def _publish_scopes(self) -> None:
+        """Give the top bar every product/area and the model types each offers."""
+        self.station_top_bar.set_scopes(
+            [
+                (product, area, inference_type)
+                for product in self.available_products
+                for area in self.available_areas.get(product, [])
+                for inference_type in (self._catalog.inference_types(product, area) or [""])
+            ]
+        )
 
     def _select_scope(
         self,
@@ -2120,13 +2138,7 @@ class DetectionSystemGUI(
     def _on_models_loaded(self):
         try:
             self._update_model_combos()
-            self.station_top_bar.set_scopes(
-                [
-                    (product, area)
-                    for product in self.available_products
-                    for area in self.available_areas.get(product, [])
-                ]
-            )
+            self._publish_scopes()
             self._sync_station_header(force_release=True)
             self.log_message(self._t("models_loaded", count=len(self.available_products)))
             self._rebuild_presets()

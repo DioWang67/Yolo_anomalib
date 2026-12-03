@@ -8,6 +8,7 @@ inspection screen.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
 
@@ -27,6 +28,14 @@ from app.gui import theme
 from app.gui.i18n import normalize_language, tr
 
 _SCOPE_SEPARATOR = " · "
+# Model folders a scope can offer; "fusion" appears when it has both. Listed
+# in this order: YOLO is the main inspection, the others complement it.
+_MODEL_TYPE_ORDER = ("yolo", "anomalib", "fusion")
+_MODEL_TYPE_KEYS = {
+    "yolo": "topbar_type_yolo",
+    "anomalib": "topbar_type_anomalib",
+    "fusion": "topbar_type_fusion",
+}
 _CLOCK_INTERVAL_MS = 15_000
 
 
@@ -68,7 +77,8 @@ def _lock_icon(color: str) -> QIcon:
 class StationTopBar(QFrame):
     """One row of station context above the inspection workspace."""
 
-    scope_selected = pyqtSignal(str, str)
+    # product, area, model type ("" when the scope list gave none)
+    scope_selected = pyqtSignal(str, str, str)
     #: The line-start chip was pressed: open the 開線校正 window.
     line_start_clicked = pyqtSignal()
 
@@ -91,7 +101,7 @@ class StationTopBar(QFrame):
         )
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self._language = "en"
-        self._scopes: tuple[tuple[str, str], ...] = ()
+        self._scopes: tuple[tuple[str, str, str], ...] = ()
         self._release: tuple[str, str] | None = None
         self._release_unreadable = False
         self._light_state: tuple[str, int] = ("unknown", 0)
@@ -106,6 +116,9 @@ class StationTopBar(QFrame):
         self.scope_combo = QComboBox(self)
         self.scope_combo.setObjectName("scopeSelector")
         self.scope_combo.setFont(theme.ui_font(12, bold=True))
+        # Entries can carry a model type ("PCBA1 · B · Anomalib"); size the
+        # selector to the longest so none is cut off.
+        self.scope_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.scope_combo.activated.connect(self._on_scope_activated)
         layout.addWidget(self.scope_combo)
 
@@ -183,51 +196,98 @@ class StationTopBar(QFrame):
 
     # -- scope ---------------------------------------------------------------
 
-    def set_scopes(self, scopes: Sequence[tuple[str, str]]) -> None:
-        """List every deployed product/area pair; keeps the current one."""
-        current = self.current_scope()
+    def set_scopes(self, scopes: Sequence[tuple[str, ...]]) -> None:
+        """List every deployed scope; keeps the current one.
+
+        Each entry is ``(product, area)`` or ``(product, area, model_type)``.
+        A product/area offering more than one model type gets one entry per
+        type, named after it (``PCBA1 · B · Anomalib``), so the operator can
+        switch type without the engineering console; a single-type scope keeps
+        its short name.
+        """
+        current = self._current_entry()
+        entries = [
+            (str(scope[0]), str(scope[1]), str(scope[2]) if len(scope) > 2 else "")
+            for scope in scopes
+        ]
+        # Stable sort: scopes keep their order, model types follow _MODEL_TYPE_ORDER.
+        first_seen = {}
+        for product, area, _ in entries:
+            first_seen.setdefault((product, area), len(first_seen))
         self._scopes = tuple(
-            (str(product), str(area)) for product, area in scopes
+            sorted(
+                entries,
+                key=lambda e: (
+                    first_seen[(e[0], e[1])],
+                    _MODEL_TYPE_ORDER.index(e[2]) if e[2] in _MODEL_TYPE_ORDER else len(_MODEL_TYPE_ORDER),
+                ),
+            )
         )
+        self._render_scopes()
+        if current is not None:
+            self.set_current_scope(*current)
+
+    def _render_scopes(self) -> None:
+        types_per_scope = Counter((product, area) for product, area, _ in self._scopes)
         self.scope_combo.blockSignals(True)
         self.scope_combo.clear()
-        for product, area in self._scopes:
-            self.scope_combo.addItem(
-                scope_display_text(product, area), (product, area)
-            )
+        for product, area, model_type in self._scopes:
+            text = scope_display_text(product, area)
+            if types_per_scope[(product, area)] > 1 and model_type:
+                text += _SCOPE_SEPARATOR + self._model_type_label(model_type)
+            self.scope_combo.addItem(text, (product, area, model_type))
+        # The popup list is as wide as its longest entry, not the closed box.
+        view = self.scope_combo.view()
+        view.setMinimumWidth(view.sizeHintForColumn(0) + 2 * view.frameWidth() + 24)
         if not self._scopes:
             self.scope_combo.addItem(tr(self._language, "topbar_no_product"))
             self.scope_combo.setEnabled(False)
         else:
             self.scope_combo.setEnabled(True)
         self.scope_combo.blockSignals(False)
-        if current is not None:
-            self.set_current_scope(*current)
 
-    def set_current_scope(self, product: str, area: str) -> None:
-        """Mirror the selection made elsewhere without emitting."""
+    def _model_type_label(self, model_type: str) -> str:
+        key = _MODEL_TYPE_KEYS.get(model_type)
+        return tr(self._language, key) if key else model_type
+
+    def set_current_scope(self, product: str, area: str, model_type: str = "") -> None:
+        """Mirror the selection made elsewhere without emitting.
+
+        The exact model type's entry wins; otherwise the scope's first entry.
+        """
         # Not findData: a Python tuple round-trips through QVariant as an
         # opaque object, and QComboBox.findData never matches it.
-        wanted = (str(product), str(area))
-        index = next(
-            (
-                position
-                for position in range(self.scope_combo.count())
-                if self.scope_combo.itemData(position) == wanted
-            ),
-            -1,
-        )
+        entries = [self.scope_combo.itemData(i) for i in range(self.scope_combo.count())]
+        wanted = (str(product), str(area), str(model_type))
+        index = next((i for i, data in enumerate(entries) if data == wanted), -1)
+        if index < 0:
+            index = next(
+                (
+                    i
+                    for i, data in enumerate(entries)
+                    if isinstance(data, tuple) and data[:2] == wanted[:2]
+                ),
+                -1,
+            )
         if index < 0:
             return
         self.scope_combo.blockSignals(True)
         self.scope_combo.setCurrentIndex(index)
         self.scope_combo.blockSignals(False)
 
-    def current_scope(self) -> tuple[str, str] | None:
+    def _current_entry(self) -> tuple[str, str, str] | None:
         data = self.scope_combo.currentData()
-        if isinstance(data, tuple) and len(data) == 2:
-            return (str(data[0]), str(data[1]))
+        if isinstance(data, tuple) and len(data) == 3:
+            return (str(data[0]), str(data[1]), str(data[2]))
         return None
+
+    def current_scope(self) -> tuple[str, str] | None:
+        entry = self._current_entry()
+        return entry[:2] if entry is not None else None
+
+    def current_model_type(self) -> str | None:
+        entry = self._current_entry()
+        return entry[2] if entry is not None else None
 
     def set_scope_enabled(self, enabled: bool) -> None:
         """Auto mode locks the selection, exactly as it locks the old combos."""
@@ -235,8 +295,8 @@ class StationTopBar(QFrame):
 
     def _on_scope_activated(self, index: int) -> None:
         data = self.scope_combo.itemData(index)
-        if isinstance(data, tuple) and len(data) == 2:
-            self.scope_selected.emit(str(data[0]), str(data[1]))
+        if isinstance(data, tuple) and len(data) == 3:
+            self.scope_selected.emit(str(data[0]), str(data[1]), str(data[2]))
 
     # -- release -------------------------------------------------------------
 
@@ -336,10 +396,11 @@ class StationTopBar(QFrame):
         self._language = normalize_language(language)
         self.product_caption.setText(tr(self._language, "topbar_product"))
         self.release_caption.setText(tr(self._language, "topbar_release"))
-        if not self._scopes and self.scope_combo.count() == 1:
-            self.scope_combo.setItemText(
-                0, tr(self._language, "topbar_no_product")
-            )
+        # Rebuilt, not retitled: model type names are translated.
+        current = self._current_entry()
+        self._render_scopes()
+        if current is not None:
+            self.set_current_scope(*current)
         self._render_release()
         self._render_devices()
         self._apply_navigation_text()

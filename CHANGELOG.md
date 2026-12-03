@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- The top bar's product selector chooses the model type too. A product/area
+  with more than one model type gets one entry per type
+  (`PCBA1 · B · YOLO`, `· Anomalib`, `· 混合`), YOLO first, so switching
+  between YOLO and Anomalib no longer needs the engineering console. A
+  single-type scope keeps its short name (`Cable1 · A`); the engineering
+  console's model combo stays and is mirrored. The selector sizes itself to
+  its longest entry (`app/gui/panels/top_bar.py`).
+
 ### Changed
 - The RevisionNote records Yolo11_auto_train 0.6.0, which ships the pretrained
   resnet18 so PatchCore trains offline, and the Cable1/A sandbox results: the
