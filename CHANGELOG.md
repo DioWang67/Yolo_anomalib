@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- ENGINEERING_MANUAL §15.2 lists the four model-file errors that GAP-02 turned
+  into ERROR in 2.0.0, with the fix for each, and warns against switching a
+  check off to keep the line running. Both manuals are checked against 2.0.0
+  (`a3034f4`); the operator manual needed no change, as 系統異常 already covers
+  a model error.
+- The RevisionNote records the workspace integration CI for 2.0.0 (workspace
+  PR #6, run 47025904641: 31 passed, 84.68% coverage), which the cut listed as
+  not recorded.
+
 ## [2.0.0] - 2026-12-03
 
 Cuts everything accumulated since 1.2.0 (2026-09-22) into one MAJOR release.
