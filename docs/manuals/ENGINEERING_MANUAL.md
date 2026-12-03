@@ -3,7 +3,7 @@
 文件對象：設備、製程、AI、軟體與 IT 工程人員
 適用範圍：`yolo11_inference`、與其連接的 `Yolo11_auto_train`
 文件擁有者：AI／設備工程
-最後核對：2026-12-01（main `c5c83e1`）
+最後核對：2026-12-03（2.0.0，main `a3034f4`）
 
 日常檢測與班組長複核操作請先看
 [操作者手冊](OPERATOR_MANUAL.md)。本手冊是工程交接主入口；專題細節仍以
@@ -768,6 +768,23 @@ python -m tools.production_preflight `
 | 儲存／DB | free disk、integrity check、最近備份 |
 | 補訓 | job ID、status.json、current task、heartbeat、error |
 | 公司同步 | pending/dead、HTTP 狀態、伺服器 request ID |
+
+模型檔在載入設定時就會檢查。從 2.0.0 起，已啟用的顏色檢查或 anomalib 缺少檔案時，該次檢測以
+`ERROR`（畫面上的`系統異常`）結束並指出檔名，不再關掉該項檢查後照樣判定（規格書 GAP-02；
+以前把顏色模型移走重播，兩片顏色 NG 的板子會變成 PASS）：
+
+| 錯誤訊息 | 原因 | 處理 |
+| --- | --- | --- |
+| `Color model not found: <路徑>` | `enable_color_check` 開啟，但 `color_model_path` 指向的檔案不存在 | 還原該路徑的檔案（備份或重新部署） |
+| `enable_color_check is on for <產品>/<區域> but color_model_path is not set` | 開了顏色檢查，卻沒有設定模型路徑 | 補上 `color_model_path` |
+| `Anomalib checkpoint not found: <路徑>` | `enable_anomalib` 開啟，但 checkpoint 不存在 | 還原或重新部署 anomalib 模型包（必須帶訓練端的相容性戳記） |
+| `enable_anomalib is on for <產品>/<區域> but no anomalib ckpt_path is configured` | 開了 anomalib，卻沒有設定 checkpoint | 補上 `anomalib_config.models.<產品>.<區域>.ckpt_path` |
+
+- 不要為了讓產線繼續跑而關掉 `enable_color_check` 或 `enable_anomalib`；那等於在沒有該項檢查的情況下放行。
+  要停用某項檢查，走第 3 節的設定變更控制。
+- 產品有生效中的檢測發版時，檢查的是發版設定快照裡的 `color_model_path`。即使發版另存了一份顏色模型，
+  這個路徑的檔案不存在時仍會停止。
+- `YOLO weights not found` 一直都是同樣的處理：還原或重新部署權重。
 
 禁止在支援 log 中記錄 API Token 或其他憑證。
 
