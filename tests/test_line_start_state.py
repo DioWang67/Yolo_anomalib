@@ -6,6 +6,7 @@ from datetime import datetime
 
 import pytest
 
+from app.gui.i18n import tr
 from app.gui.line_start_state import (
     LineStartPhase,
     LineStartStatus,
@@ -24,13 +25,20 @@ def test_a_station_with_a_target_waits_for_its_calibration() -> None:
     assert status.blocks_inspection()
 
 
-def test_a_station_nobody_calibrated_is_never_held() -> None:
-    """LED/* and PCBA1/* have no target: they must behave exactly as before."""
+def test_a_station_without_a_target_waits_for_an_engineer_to_set_one() -> None:
+    """Changed 2026-12-03 at the user's request (was: never held).
+
+    A product with no recorded target brightness ran the camera on whatever
+    exposure its config or the global default held: on 2026-12-03 a new
+    product inspected at 51170 us where 22411 us was right, and every board
+    read as anomalous. The camera now waits until an engineer sets a target
+    on the golden sample, or signs for running without one.
+    """
     status = LineStartStatus.fresh(SCOPE, has_target=False)
 
-    assert status.phase is LineStartPhase.NOT_REQUIRED
-    assert not status.blocks_inspection()
-    assert line_start_chip(status, "zh") is None
+    assert status.phase is LineStartPhase.NEEDS_TARGET
+    assert status.blocks_inspection()
+    assert line_start_chip(status, "zh") == (tr("zh", "line_start_chip_needs_target"), "warn")
 
 
 @pytest.mark.parametrize(
@@ -41,7 +49,7 @@ def test_a_station_nobody_calibrated_is_never_held() -> None:
         (LineStartPhase.FAILED, True),
         (LineStartPhase.PASSED, False),
         (LineStartPhase.BYPASSED, False),
-        (LineStartPhase.NOT_REQUIRED, False),
+        (LineStartPhase.NEEDS_TARGET, True),
     ],
 )
 def test_only_a_calibration_or_an_engineering_bypass_releases_inspection(phase, blocks) -> None:

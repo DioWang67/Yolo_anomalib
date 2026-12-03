@@ -255,12 +255,82 @@ def test_inspecting_a_saved_image_is_not_held_or_asked_about(station) -> None:
     assert station._line_start_dialog is None
 
 
-def test_a_product_nobody_calibrated_is_never_held_or_asked_about(station) -> None:
+# -- a product with no target brightness (changed 2026-12-03) -------------------------
+
+
+def test_a_product_without_a_target_asks_an_engineer_to_set_one(station) -> None:
+    # Was: never held or asked about. On 2026-12-03 such a product ran the
+    # camera at the global 51170 us instead of about 22000 us.
     _switch(station, LED)
 
+    assert station.current_line_start().phase is LineStartPhase.NEEDS_TARGET
+    assert not station.start_btn.isEnabled()
+    dialog = _dialog(station)
+    assert dialog.isVisible()
+    assert dialog.confirm_button.text() == _t(station, "line_start_set_target")
+    assert dialog.status_label.text() == _t(station, "line_start_needs_target")
+    assert _t(station, "line_start_chip_needs_target") in station.station_top_bar.line_start_chip.text()
+
+
+def test_setting_the_target_needs_the_engineering_pin(station, monkeypatch) -> None:
+    monkeypatch.setattr(station.control_panel, "authorize_engineering_action", lambda: False)
+    opened = []
+    monkeypatch.setattr(station, "open_calibration_dialog", lambda: opened.append(1))
+    _switch(station, LED)
+
+    _dialog(station).confirm_button.click()
+
+    assert opened == []
+    assert station.current_line_start().phase is LineStartPhase.NEEDS_TARGET
+
+
+def test_a_target_set_by_an_engineer_turns_into_the_normal_line_start(station, monkeypatch) -> None:
+    monkeypatch.setattr(station.control_panel, "authorize_engineering_action", lambda: True)
+    # The light calibration dialog saves the target into the model config.
+    monkeypatch.setattr(station, "open_calibration_dialog", lambda: station.targets.__setitem__(LED, 52.0))
+    _switch(station, LED)
+
+    _dialog(station).confirm_button.click()
+
+    assert station.current_line_start().phase is LineStartPhase.PENDING
+    assert _dialog(station).confirm_button.text() == _t(station, "line_start_confirm")
+    assert not station.start_btn.isEnabled()
+
+    _dialog(station).confirm_button.click()
+
+    assert station.calibrations == [LED]
+    assert station.current_line_start().phase is LineStartPhase.PASSED
     assert station.start_btn.isEnabled()
-    assert station._line_start_dialog is None
-    assert station.station_top_bar.line_start_chip.isHidden()
+
+
+def test_an_engineer_who_closes_the_calibration_without_a_target_leaves_it_held(station, monkeypatch) -> None:
+    monkeypatch.setattr(station.control_panel, "authorize_engineering_action", lambda: True)
+    monkeypatch.setattr(station, "open_calibration_dialog", lambda: None)
+    _switch(station, LED)
+
+    _dialog(station).confirm_button.click()
+
+    assert station.current_line_start().phase is LineStartPhase.NEEDS_TARGET
+    assert not station.start_btn.isEnabled()
+
+
+def test_a_product_without_a_target_can_run_on_an_engineering_bypass(station, monkeypatch) -> None:
+    monkeypatch.setattr(station.control_panel, "authorize_engineering_action", lambda: True)
+    _switch(station, LED)
+
+    _dialog(station).bypass_button.click()
+
+    assert station.current_line_start().phase is LineStartPhase.BYPASSED
+    assert station.start_btn.isEnabled()
+
+
+def test_saved_images_are_never_held_for_a_missing_target(station) -> None:
+    station.use_camera_chk.blockSignals(True)
+    station.use_camera_chk.setChecked(False)
+    station.use_camera_chk.blockSignals(False)
+    _switch(station, LED)
+
+    assert not station._line_start_blocks_inspection()
 
 
 # -- the engineering bypass ------------------------------------------------------------
@@ -339,7 +409,7 @@ def test_a_late_result_from_the_previous_product_is_ignored(station) -> None:
     station.pending_done(True, "曝光已調為 21413 µs")
 
     assert station.current_line_start().scope == LED
-    assert station.current_line_start().phase is LineStartPhase.NOT_REQUIRED
+    assert station.current_line_start().phase is LineStartPhase.NEEDS_TARGET
 
 
 def test_a_model_reload_that_passes_through_another_area_keeps_the_calibration(station, monkeypatch) -> None:

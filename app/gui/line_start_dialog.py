@@ -36,6 +36,8 @@ class LineStartDialog(QDialog):
     #: "已放好，開始校正" (or "重新校正").
     confirmed = pyqtSignal()
     bypass_requested = pyqtSignal()
+    #: The product has no target brightness; an engineer is to set one.
+    set_target_requested = pyqtSignal()
 
     def __init__(
         self,
@@ -52,6 +54,7 @@ class LineStartDialog(QDialog):
         self.setFixedWidth(580)
         self._language = normalize_language(language)
         self._failed = False
+        self._needs_target = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 18)
@@ -109,7 +112,7 @@ class LineStartDialog(QDialog):
         self.confirm_button.setFont(theme.ui_font(12, bold=True))
         self.confirm_button.setMinimumHeight(40)
         self.confirm_button.setDefault(True)
-        self.confirm_button.clicked.connect(self.confirmed)
+        self.confirm_button.clicked.connect(self._on_confirm_clicked)
         buttons.addWidget(self.confirm_button)
         layout.addLayout(buttons)
 
@@ -152,8 +155,23 @@ class LineStartDialog(QDialog):
 
     # -- states ----------------------------------------------------------------
 
+    def _on_confirm_clicked(self) -> None:
+        if self._needs_target:
+            self.set_target_requested.emit()
+        else:
+            self.confirmed.emit()
+
+    def show_needs_target(self) -> None:
+        """No target brightness: the main button asks an engineer to set one."""
+        self._failed = False
+        self._needs_target = True
+        self._style_status("warn", tr(self._language, "line_start_needs_target"))
+        self._set_busy(False)
+        self._apply_button_text()
+
     def show_ready(self) -> None:
         self._failed = False
+        self._needs_target = False
         self.status_label.hide()
         self._set_busy(False)
         self._apply_button_text()
@@ -166,6 +184,7 @@ class LineStartDialog(QDialog):
     def show_failed(self, detail: str) -> None:
         """Keep the window up with the reason; the next press calibrates again."""
         self._failed = True
+        self._needs_target = False
         self._style_status("ng", tr(self._language, "line_start_failed").format(detail=detail))
         self._set_busy(False)
         self._apply_button_text()
@@ -197,13 +216,17 @@ class LineStartDialog(QDialog):
         self.instruction_label.setText(tr(lang, "line_start_instruction"))
         self.why_label.setText(tr(lang, "line_start_why"))
         self.bypass_button.setText(tr(lang, "line_start_bypass"))
+        if self._needs_target:
+            self._style_status("warn", tr(lang, "line_start_needs_target"))
         self._apply_button_text()
 
     def _apply_button_text(self) -> None:
         lang = self._language
-        self.confirm_button.setText(
-            tr(lang, "line_start_retry" if self._failed else "line_start_confirm")
-        )
+        if self._needs_target:
+            confirm_key = "line_start_set_target"
+        else:
+            confirm_key = "line_start_retry" if self._failed else "line_start_confirm"
+        self.confirm_button.setText(tr(lang, confirm_key))
         self.later_button.setText(
             tr(lang, "line_start_close" if self._failed else "line_start_later")
         )
