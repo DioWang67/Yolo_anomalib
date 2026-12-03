@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-03
+
+Cuts everything accumulated since 1.2.0 (2026-09-22) into one MAJOR release.
+Three things that ran under 1.2.0 are refused by 2.0.0, and each needs one
+action before a station moves to it:
+
+- **anomalib 1.x model packages** are refused: they carry no compatibility
+  stamp. Retrain and package the model with Yolo11_auto_train 0.5.0, which
+  writes the stamp the station checks. The PCBA1/B package in this repository
+  is stamped but was trained on the YOLO split, so it scores every station
+  frame near 1.0; it stays `baseline_only` and must not be enabled.
+- **Python 3.10 environments** are rejected by the runtime gate. Use the
+  `yolo_infer_py311` environment (Python 3.11) or the 2.0.0 executable.
+- **Golden-sample baselines older than `golden-lab-registered-v5`** are
+  refused as 舊版格式. Rebuild each product's baseline once.
+
+Not validated on a running line: 開線校正, 模型補訓, 新模型, saved-image
+verification and the GAP-02 ERROR path are verified by tests, image replay and
+a sandbox, not on the production station. Whether the station already runs the
+Python 3.11 executable is not recorded.
+
 ### Added
 - Guardrail lint ratchet: CI now counts swallowed exceptions (`BLE001`, `S110`,
   `S112`, `E722`), oversized functions (`C901`, `PLR0912`, `PLR0915`) and
