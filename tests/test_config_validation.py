@@ -26,33 +26,78 @@ def _station_config(*expected_items: str) -> dict:
     }
 
 
-def test_missing_color_model_fails_when_baseline_enforcement_is_strict(
-    tmp_path: Path,
+@pytest.mark.parametrize("enforcement", [None, "warn", "strict"], ids=["unset", "warn", "strict"])
+def test_a_missing_color_model_stops_the_station_whatever_the_enforcement(
+    tmp_path: Path, enforcement: str | None
 ) -> None:
+    """GAP-02: this used to switch the color check off and carry on.
+
+    Replaying saved Cable1/A boards with the color model file renamed away
+    turned two color-NG boards into PASS, with only a log warning to show for
+    it. ``color_baseline_algorithm_enforcement`` is about which algorithm built
+    the baseline, not whether one exists, so ``warn`` no longer excuses it.
+    """
     config = {
         "enable_color_check": True,
         "color_checker_type": "stats",
         "color_model_path": "missing.json",
-        "color_baseline_algorithm_enforcement": "strict",
     }
+    if enforcement is not None:
+        config["color_baseline_algorithm_enforcement"] = enforcement
 
-    with pytest.raises(ValueError, match="strict baseline enforcement"):
+    with pytest.raises(ValueError, match="Color model not found: missing.json"):
         validate_model_cfg(config, "Cable1", "A", model_cfg_dir=tmp_path)
 
     assert config["enable_color_check"] is True
 
 
-def test_missing_color_model_keeps_legacy_warn_mode_behavior(tmp_path: Path) -> None:
-    config = {
-        "enable_color_check": True,
-        "color_checker_type": "stats",
-        "color_model_path": "missing.json",
-        "color_baseline_algorithm_enforcement": "warn",
-    }
+def test_color_check_switched_on_without_a_model_path_stops_the_station(
+    tmp_path: Path,
+) -> None:
+    config = {"enable_color_check": True, "color_checker_type": "stats"}
+
+    with pytest.raises(ValueError, match="color_model_path"):
+        validate_model_cfg(config, "Cable1", "A", model_cfg_dir=tmp_path)
+
+
+def test_a_station_with_the_color_check_off_needs_no_color_model(tmp_path: Path) -> None:
+    config = {"enable_color_check": False, "color_model_path": "missing.json"}
 
     validate_model_cfg(config, "Cable1", "A", model_cfg_dir=tmp_path)
 
-    assert config["enable_color_check"] is False
+
+def _anomalib_config(ckpt_path: str | None) -> dict:
+    models = {} if ckpt_path is None else {"PCBA1": {"B": {"ckpt_path": ckpt_path}}}
+    return {"enable_anomalib": True, "anomalib_config": {"models": models}}
+
+
+def test_missing_anomalib_weights_stop_the_station_instead_of_switching_anomalib_off(
+    tmp_path: Path,
+) -> None:
+    """The anomalib-only path did end in ERROR, but blamed a 'custom backend'."""
+    config = _anomalib_config("weights/missing.ckpt")
+
+    with pytest.raises(ValueError, match="Anomalib checkpoint not found: weights/missing.ckpt"):
+        validate_model_cfg(config, "PCBA1", "B", model_cfg_dir=tmp_path)
+
+    assert config["enable_anomalib"] is True
+
+
+def test_anomalib_switched_on_without_a_checkpoint_path_stops_the_station(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(ValueError, match="ckpt_path"):
+        validate_model_cfg(_anomalib_config(None), "PCBA1", "B", model_cfg_dir=tmp_path)
+
+
+def test_present_anomalib_weights_validate(tmp_path: Path) -> None:
+    (tmp_path / "weights").mkdir()
+    (tmp_path / "weights" / "model.ckpt").write_bytes(b"checkpoint")
+    config = _anomalib_config("weights/model.ckpt")
+
+    validate_model_cfg(config, "PCBA1", "B", model_cfg_dir=tmp_path)
+
+    assert config["enable_anomalib"] is True
 
 
 def test_a_color_the_baseline_cannot_score_is_a_startup_failure(

@@ -248,6 +248,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   inspection-release path.
 
 ### Fixed
+- A station whose color model or anomalib checkpoint file is missing now
+  stops with an ERROR that names the file (spec GAP-02). Model-config
+  validation used to switch the check off for the run and log a warning,
+  unless `color_baseline_algorithm_enforcement` was strict. No station sets
+  that, so every station failed open. Replaying saved Cable1/A boards with the
+  color model renamed away turned two color-NG boards into PASS. A missing
+  anomalib checkpoint did end in ERROR, but blamed a disabled "custom backend".
 - The acceptance window's model-result pane showed white instead of the
   image backdrop whenever it held a message rather than a picture: with a
   `StyledPanel` frame Qt left the stylesheet background unpainted. The border
