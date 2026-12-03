@@ -48,7 +48,7 @@ def test_scope_selector_mirrors_without_emitting_and_emits_on_operator_choice(to
     top_bar.scope_combo.activated.emit(0)
 
     assert len(spy) == 1
-    assert list(spy[0]) == ["Cable1", "A"]
+    assert list(spy[0]) == ["Cable1", "A", ""]
 
 
 def test_scope_list_refresh_keeps_the_current_choice(top_bar) -> None:
@@ -58,6 +58,76 @@ def test_scope_list_refresh_keeps_the_current_choice(top_bar) -> None:
     top_bar.set_scopes([("PCBA1", "A"), ("LED", "B"), ("Cable1", "A")])
 
     assert top_bar.current_scope() == ("LED", "B")
+
+
+MULTI_TYPE_SCOPES = [
+    ("Cable1", "A", "yolo"),
+    ("PCBA1", "B", "yolo"),
+    ("PCBA1", "B", "anomalib"),
+    ("PCBA1", "B", "fusion"),
+]
+
+
+def _entries(top_bar) -> list[str]:
+    return [top_bar.scope_combo.itemText(i) for i in range(top_bar.scope_combo.count())]
+
+
+def test_a_scope_with_several_model_types_gets_one_entry_per_type(top_bar) -> None:
+    # Switching PCBA1/B between YOLO, Anomalib and fusion used to need the
+    # engineering console; a single-type scope keeps its short name.
+    top_bar.set_scopes(MULTI_TYPE_SCOPES)
+
+    assert _entries(top_bar) == [
+        "Cable1 · A",
+        "PCBA1 · B · YOLO",
+        "PCBA1 · B · Anomalib",
+        "PCBA1 · B · 混合",
+    ]
+
+
+def test_choosing_a_model_type_entry_emits_product_area_and_type(top_bar) -> None:
+    spy = QSignalSpy(top_bar.scope_selected)
+    top_bar.set_scopes(MULTI_TYPE_SCOPES)
+
+    top_bar.scope_combo.activated.emit(2)
+
+    assert list(spy[0]) == ["PCBA1", "B", "anomalib"]
+
+
+def test_the_mirrored_model_type_selects_its_own_entry(top_bar) -> None:
+    top_bar.set_scopes(MULTI_TYPE_SCOPES)
+
+    top_bar.set_current_scope("PCBA1", "B", "fusion")
+    assert top_bar.scope_combo.currentText() == "PCBA1 · B · 混合"
+    assert top_bar.current_scope() == ("PCBA1", "B")
+    assert top_bar.current_model_type() == "fusion"
+
+    top_bar.set_current_scope("Cable1", "A", "yolo")
+    assert top_bar.scope_combo.currentText() == "Cable1 · A"
+
+
+def test_yolo_is_listed_first_whatever_order_the_folders_come_in(top_bar) -> None:
+    # The models folder lists anomalib before yolo (alphabetical).
+    top_bar.set_scopes(
+        [("PCBA1", "B", "anomalib"), ("PCBA1", "B", "yolo"), ("PCBA1", "B", "fusion"), ("Cable1", "A", "yolo")]
+    )
+
+    assert _entries(top_bar) == [
+        "PCBA1 · B · YOLO",
+        "PCBA1 · B · Anomalib",
+        "PCBA1 · B · 混合",
+        "Cable1 · A",
+    ]
+
+
+def test_model_type_names_follow_the_language(top_bar) -> None:
+    top_bar.set_scopes(MULTI_TYPE_SCOPES)
+    top_bar.set_current_scope("PCBA1", "B", "fusion")
+
+    top_bar.set_language("en")
+
+    assert _entries(top_bar)[3] == "PCBA1 · B · Fusion"
+    assert top_bar.current_model_type() == "fusion"
 
 
 def test_no_deployed_product_disables_the_selector(top_bar) -> None:
@@ -285,12 +355,56 @@ def test_station_layout_hosts_existing_controls_in_their_new_places(gui) -> None
 def test_top_bar_product_choice_drives_the_hidden_selection(gui) -> None:
     _load_scopes(gui)
 
-    gui.station_top_bar.scope_selected.emit("LED", "B")
+    gui.station_top_bar.scope_selected.emit("LED", "B", "")
 
     assert gui.product_combo.currentText() == "LED"
     assert gui.area_combo.currentText() == "B"
     assert gui.inference_combo.currentText() == "yolo"
     assert gui.station_top_bar.current_scope() == ("LED", "B")
+
+
+def _load_multi_type_scopes(gui) -> None:
+    areas = {"Cable1": ["A"], "PCBA1": ["B"]}
+    types = {("Cable1", "A"): ["yolo"], ("PCBA1", "B"): ["yolo", "anomalib", "fusion"]}
+    gui._catalog.products = lambda: list(areas)
+    gui._catalog.areas = lambda product: areas.get(product, [])
+    gui._catalog.inference_types = lambda product, area: list(types.get((product, area), []))
+    gui._update_model_combos()
+    gui._publish_scopes()
+    gui._sync_station_header(force_release=True)
+
+
+def test_the_top_bar_lists_every_model_type_the_models_folder_offers(gui) -> None:
+    _load_multi_type_scopes(gui)
+
+    entries = gui.station_top_bar.scope_combo
+    assert [entries.itemData(i) for i in range(entries.count())] == [
+        ("Cable1", "A", "yolo"),
+        ("PCBA1", "B", "yolo"),
+        ("PCBA1", "B", "anomalib"),
+        ("PCBA1", "B", "fusion"),
+    ]
+
+
+def test_a_top_bar_entry_switches_product_and_model_type_together(gui) -> None:
+    _load_multi_type_scopes(gui)
+
+    gui.station_top_bar.scope_selected.emit("PCBA1", "B", "anomalib")
+
+    assert gui.product_combo.currentText() == "PCBA1"
+    assert gui.area_combo.currentText() == "B"
+    assert gui.inference_combo.currentText() == "anomalib"
+    assert gui.station_top_bar.current_model_type() == "anomalib"
+
+
+def test_a_model_type_chosen_in_the_engineering_console_is_mirrored(gui) -> None:
+    _load_multi_type_scopes(gui)
+    gui.station_top_bar.scope_selected.emit("PCBA1", "B", "yolo")
+
+    gui.inference_combo.setCurrentText("fusion")
+
+    assert gui.station_top_bar.current_scope() == ("PCBA1", "B")
+    assert gui.station_top_bar.current_model_type() == "fusion"
 
 
 def test_selection_made_elsewhere_is_mirrored_in_the_top_bar(gui) -> None:
