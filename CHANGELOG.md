@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-04
+
+PATCH on 2.1.0, cut the day #84 merged. The top bar chooses the product and
+then the model type in two selectors, as the operator asked, instead of 2.1.0's
+one entry per product and type. No new capability. The engineer tried the PR
+on the station before merging (PR code against the station's models) and
+accepted it; it has not been used in production yet.
+
 ### Changed
 - The top bar picks the product and the model type in two selectors, side by
   side (產品, 模型), instead of one entry per product and type. 2.1.0 listed
@@ -18,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   YOLO rather than the type the previous product ran. The engineering console's
   model combo stays and is mirrored; the selection still goes through the same
   atomic switch (`app/gui/panels/top_bar.py`). Both manuals describe it.
+- The remaining docs are checked against 2.1.1. MODULE_ARCHITECTURE (both
+  editions) names the model selector in the station screen row and says a
+  product with no target brightness is held until an engineer sets one;
+  MISJUDGE_TRIAGE_SOP points the 設定目標亮度（需 PIN） button at its existing
+  target-recording steps. Neither said anything wrong; both left the 2.1.0
+  hold out.
 
 ## [2.1.0] - 2026-12-04
 

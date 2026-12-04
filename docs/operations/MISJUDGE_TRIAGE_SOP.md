@@ -207,6 +207,10 @@ python tools/export_review_dataset.py `
 [工程維運手冊第 5.6 節](../manuals/ENGINEERING_MANUAL.md#56-開線校正)。開線校正之後的
 顏色檢查見 [Golden Sample 開線檢查](GOLDEN_SAMPLE_PREFLIGHT.md)。
 
+沒有目標亮度的產品（2.1.0 起）在開線校正時會被擋，頂端顯示`開線：未設目標亮度`。
+這時由工程在開線校正視窗按`設定目標亮度（需 PIN）`，會開啟同一個光源校正視窗，
+照上面三步在 Golden Sample 上記錄目標即可。
+
 **手動檢查／重設目標值**
 
 下面的手動流程用於檢查目標值，或開線校正反覆失敗時排查：

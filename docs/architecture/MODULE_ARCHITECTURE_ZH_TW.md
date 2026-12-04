@@ -57,7 +57,7 @@ graph TD
 | **補訓工作區與交接** | tools 的 `retraining_workspaces`、`export_review_dataset`、`submission_history`、`operator_job_control`、`retraining_readiness`、`portable_training_package`；core 的 `retraining_options`、`training_batch_version`；GUI 的 `training_workspace_page`、`retraining_*`、`training_batch_dialog`、`model_update_status_dialog`、`training_launcher` | 建立版本化補訓批次、寫 handoff JSON 給 Yolo11_auto_train、啟動並監看訓練行程 | [訓練閉環](../../../Yolo11_auto_train/docs/SEAMLESS_WORKFLOW.md) |
 | **用挑選的圖片訓練新模型** | core 的 `new_model_job`、`model_class_names`；GUI 的 `new_model_page` | `new_model` 工作，資料放在 `new_models/<工作編號>/`：選圖、用 LabelImg 標註（`training_launcher.launch_labelimg`）、從基礎權重訓練；和補訓用同一份工作清單追蹤 | [工程維運手冊 §5.3](../manuals/ENGINEERING_MANUAL.md#53-新模型) |
 | **驗收 App** | `app/acceptance/{main,window,matrix_dialog,headless,color_revision_contract}.py`、`core/services/acceptance_*`、`model_acceptance.py` | 與產線等效的獨立驗收；YOLO × 顏色修訂矩陣；headless 部署 Gate（Yolo11_auto_train 的 deploy 會呼叫） | [模型組合驗收與發布](../model_lifecycle/MODEL_COMBINATION_ACCEPTANCE.md)，以及本文「驗收證據層」 |
-| **檢測主畫面** | GUI 的 `panels/top_bar`、`panels/info_panel`、`panels/image_panel`、`panels/image_source_bar`、`verdict_presentation`、`image_queue`、`theme` | 操作員畫面：頂端列（產品選單、產線發版、開線標籤、相機／光源／自動觸發狀態、檢測紀錄與工程控制台入口）、判定燈號與逐項明細、保存圖片佇列（選圖、前後切換、拖放）及 CIS 顏色與字型 | [操作者手冊](../manuals/OPERATOR_MANUAL.md) |
+| **檢測主畫面** | GUI 的 `panels/top_bar`、`panels/info_panel`、`panels/image_panel`、`panels/image_source_bar`、`verdict_presentation`、`image_queue`、`theme` | 操作員畫面：頂端列（產品與模型類型選單、產線發版、開線標籤、相機／光源／自動觸發狀態、檢測紀錄與工程控制台入口）、判定燈號與逐項明細、保存圖片佇列（選圖、前後切換、拖放）及 CIS 顏色與字型 | [操作者手冊](../manuals/OPERATOR_MANUAL.md) |
 | **工程權限** | `engineering_settings_page`、`panels/control_panel.py` 的 PIN 守門、`model_config_dialog` + `model_config_editor` | PIN 保護的工程控制台（版本與上線、模型補訓、新模型、設備與系統、一般與安全）；離開即重新鎖定 | [工程維運手冊 §5](../manuals/ENGINEERING_MANUAL.md#5-工程控制台) |
 | **部署前置檢查** | `tools/system_check/`（獨立 exe）、`check_runtime_environment`、`production_readiness_check`、`production_preflight`、`core/runtime_preflight.py` | 判斷這台機器、這份設定能不能上產線 | [部署前置檢查工具](../../tools/system_check/README.md)、[上線檢查表](../operations/PRODUCTION_GO_LIVE_CHECKLIST.md) |
 
@@ -193,7 +193,7 @@ graph TD
 ### `app/gui/main_window.py`
 
 `DetectionSystemGUI` 是 `QMainWindow` 加上 6 個 mixin：Camera、Light、Calibration、AutoCalibration、ColorPreflight、LineStart。
-LineStart（`line_start_handler`、`line_start_dialog`，純規則在 `line_start_state`）在相機就緒、檢測對象確定後跳出「開線校正」視窗，操作員確認已放好 Golden Sample 才校正光源；校正前擋住相機檢測，工程可用 PIN 略過。
+LineStart（`line_start_handler`、`line_start_dialog`，純規則在 `line_start_state`）在相機就緒、檢測對象確定後跳出「開線校正」視窗，操作員確認已放好 Golden Sample 才校正光源；校正前擋住相機檢測，工程可用 PIN 略過。沒有記錄目標亮度的產品同樣會被擋（NEEDS_TARGET，2.1.0 起），要工程以 PIN 開光源校正、在 Golden Sample 上設定目標後才能開線校正。
 它以 `workspace_stack` 切換各頁，負責連接面板、控制器動作與畫面更新。它協調 UI 狀態，不應實作檢測邏輯。
 補訓、工程設定與版本操作都在 PIN 保護的工程頁之後。補訓進度（`TrainingWorkspacePage`）與資料複核（`RetrainingWorkspaceHost`）頁在第一次使用時才建立；開啟任一頁即離開控制台並重新鎖定。
 
