@@ -13,8 +13,10 @@ MINOR on 2.0.2, cut the day #82 merged. Two operator-facing capabilities: the
 top bar's product selector picks the model type, and a product with no target
 brightness waits at line start for an engineer to set one. Nothing that ran
 under 2.0.2 is refused, but LED and PCBA1 have no target today, so their first
-camera inspection after this release needs an engineer. Neither change has
-been run on the production line yet.
+camera inspection after this release needs an engineer. The set-target path
+was walked through on the station on 2026-12-04 with a test product (a copy of
+Cable1/A without a target): held, set, calibrated, inspected PASS. Neither
+change has been run on the production line yet.
 
 ### Added
 - 開線校正 now also holds a product with no target brightness (LED, PCBA1 and
