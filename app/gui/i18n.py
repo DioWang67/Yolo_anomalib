@@ -442,6 +442,15 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         "line_start_chip_passed": "Light calibrated {time}",
         "line_start_chip_failed": "Light calibration failed",
         "line_start_chip_bypassed": "Not calibrated (engineering)",
+        "line_start_chip_needs_target": "Light: no target set",
+        "line_start_needs_target": (
+            "This product has no target brightness yet. An engineer places the golden sample "
+            "and sets one in the light calibration; the line then calibrates on it as usual."
+        ),
+        "line_start_set_target": "Set the target (engineering PIN)",
+        "line_start_blocks_needs_target": (
+            "This product has no target brightness: an engineer has to set one first (top bar)."
+        ),
         "line_start_dialog_title": "Start of line: calibrate the light",
         "line_start_target": "Inspecting",
         "line_start_instruction": (
@@ -1070,6 +1079,13 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         "line_start_chip_passed": "已校正 {time}",
         "line_start_chip_failed": "校正未完成",
         "line_start_chip_bypassed": "未校正（工程略過）",
+        "line_start_chip_needs_target": "開線：未設目標亮度",
+        "line_start_needs_target": (
+            "此產品還沒有目標亮度。請工程師放好 Golden Sample，在光源校正中設定目標亮度；"
+            "設定後就照一般開線校正進行。"
+        ),
+        "line_start_set_target": "設定目標亮度（需 PIN）",
+        "line_start_blocks_needs_target": "此產品還沒有目標亮度，請工程師先設定（點上方「開線：未設目標亮度」）。",
         "line_start_dialog_title": "開線校正",
         "line_start_target": "此次檢測對象",
         "line_start_instruction": (

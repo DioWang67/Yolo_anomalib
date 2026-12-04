@@ -159,7 +159,10 @@ class LineStartHandlerMixin:
         operator who answered 還沒放好 opens it again from the top bar.
         """
         status = self.current_line_start()
-        if status is None or status.phase is not LineStartPhase.PENDING:
+        if status is None or status.phase not in (
+            LineStartPhase.PENDING,
+            LineStartPhase.NEEDS_TARGET,
+        ):
             return
         if not self._line_start_blocks_inspection():
             return
@@ -192,6 +195,7 @@ class LineStartHandlerMixin:
             dialog.scope_chosen.connect(self._on_line_start_scope_chosen)
             dialog.confirmed.connect(self.begin_line_start)
             dialog.bypass_requested.connect(self.bypass_line_start)
+            dialog.set_target_requested.connect(self.set_line_start_target)
             self._line_start_dialog = dialog
         else:
             dialog.set_scopes(scopes, current)
@@ -200,6 +204,8 @@ class LineStartHandlerMixin:
             dialog.show_running()
         elif status.phase is LineStartPhase.FAILED:
             dialog.show_failed(status.detail)
+        elif status.phase is LineStartPhase.NEEDS_TARGET:
+            dialog.show_needs_target()
         else:
             dialog.show_ready()
         # Window-modal without a nested event loop: the calibration worker
@@ -228,8 +234,8 @@ class LineStartHandlerMixin:
         status = self.current_line_start()
         if status is None or status.phase is LineStartPhase.RUNNING:
             return
-        if status.phase is LineStartPhase.NOT_REQUIRED:
-            self._close_line_start_dialog()
+        if status.phase is LineStartPhase.NEEDS_TARGET:
+            # Nothing to calibrate to yet; the window offers set_line_start_target.
             return
         if self.is_detection_running():
             self.statusBar().showMessage(self._t("line_start_stop_first"))
@@ -265,6 +271,41 @@ class LineStartHandlerMixin:
         self.log_message(self._t("line_start_failed_log", scope=label, detail=detail))
         if dialog is not None:
             dialog.show_failed(detail)
+
+    # ------------------------------------------------------------------
+    # A product with no target brightness
+    # ------------------------------------------------------------------
+    def set_line_start_target(self) -> None:
+        """An engineer sets the target on the golden sample, behind the PIN.
+
+        Opens the light calibration dialog (live preview, target and
+        tolerance), which saves the target into the model config. Once a
+        target is recorded the window turns into the ordinary line start; if
+        the engineer closed the dialog without one, the station stays held.
+        """
+        status = self.current_line_start()
+        if status is None or status.phase is not LineStartPhase.NEEDS_TARGET:
+            return
+        if self.is_detection_running():
+            self.statusBar().showMessage(self._t("line_start_stop_first"))
+            return
+        if not self.control_panel.authorize_engineering_action():
+            return
+        self.open_calibration_dialog()
+        target, _tolerance = self._existing_calibration(*status.scope)
+        if target is None:
+            return
+        # The target now exists: start over as an ordinary line start.
+        self._line_start_status = None
+        fresh = self.current_line_start()
+        label = "/".join(status.scope)
+        self._logger.info("Target brightness %s set by engineering for %s", target, label)
+        self.update_start_enabled()
+        dialog = getattr(self, "_line_start_dialog", None)
+        if dialog is not None and fresh is not None:
+            dialog.show_ready()
+        # The window that is up answers for this status; do not open it twice.
+        self._line_start_prompted = fresh
 
     # ------------------------------------------------------------------
     # Engineering bypass

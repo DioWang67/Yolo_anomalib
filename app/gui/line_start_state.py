@@ -28,8 +28,11 @@ Scope = tuple[str, str, str]
 
 
 class LineStartPhase(str, Enum):
-    #: No recorded target brightness: nothing to calibrate, never held.
-    NOT_REQUIRED = "not_required"
+    #: No recorded target brightness: an engineer sets one on the golden
+    #: sample (or signs for running without) before the camera inspects.
+    #: Until 2026-12-03 such a product was never held, and ran the camera on
+    #: whatever exposure its config or the global default held.
+    NEEDS_TARGET = "needs_target"
     PENDING = "pending"
     RUNNING = "running"
     PASSED = "passed"
@@ -40,7 +43,12 @@ class LineStartPhase(str, Enum):
 
 
 _BLOCKING = frozenset(
-    {LineStartPhase.PENDING, LineStartPhase.RUNNING, LineStartPhase.FAILED}
+    {
+        LineStartPhase.NEEDS_TARGET,
+        LineStartPhase.PENDING,
+        LineStartPhase.RUNNING,
+        LineStartPhase.FAILED,
+    }
 )
 
 
@@ -59,8 +67,8 @@ class LineStartStatus:
 
     @classmethod
     def fresh(cls, scope: Scope, *, has_target: bool) -> LineStartStatus:
-        """A station nobody has calibrated has no target, and is left alone."""
-        phase = LineStartPhase.PENDING if has_target else LineStartPhase.NOT_REQUIRED
+        """A station with no target waits for an engineer to set one."""
+        phase = LineStartPhase.PENDING if has_target else LineStartPhase.NEEDS_TARGET
         return cls(scope=scope, phase=phase)
 
     def blocks_inspection(self) -> bool:
@@ -81,10 +89,12 @@ class LineStartStatus:
 
 def line_start_chip(status: LineStartStatus | None, language: str) -> tuple[str, str] | None:
     """``(text, tone)`` for the top bar, or ``None`` when there is nothing to show."""
-    if status is None or status.phase is LineStartPhase.NOT_REQUIRED:
+    if status is None:
         return None
     lang = normalize_language(language)
     phase = status.phase
+    if phase is LineStartPhase.NEEDS_TARGET:
+        return tr(lang, "line_start_chip_needs_target"), "warn"
     if phase is LineStartPhase.PASSED:
         moment = status.at.strftime("%H:%M") if status.at is not None else "--:--"
         return tr(lang, "line_start_chip_passed").format(time=moment), "ok"
@@ -102,4 +112,6 @@ def line_start_block_message(status: LineStartStatus, language: str) -> str:
     lang = normalize_language(language)
     if status.phase is LineStartPhase.RUNNING:
         return tr(lang, "line_start_blocks_running")
+    if status.phase is LineStartPhase.NEEDS_TARGET:
+        return tr(lang, "line_start_blocks_needs_target")
     return tr(lang, "line_start_blocks_start")

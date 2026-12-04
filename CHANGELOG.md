@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- 開線校正 now also holds a product with no target brightness (LED, PCBA1 and
+  any newly deployed product) when the camera is used. Such a product used to
+  be inspected on whatever exposure its config or the global default held: on
+  2026-12-03 a new product ran at 51170 us right after Cable1/A calibrated to
+  22411 us, and its first frames scored as NG for being overexposed. The
+  window now offers 設定目標亮度（需 PIN）, which opens the light calibration
+  dialog to set a target on the golden sample, then continues as the ordinary
+  line start. The engineering bypass works as before; saved images are never
+  held. The first camera inspection of LED and PCBA1 after this release needs
+  an engineer.
 - The top bar's product selector chooses the model type too. A product/area
   with more than one model type gets one entry per type
   (`PCBA1 · B · YOLO`, `· Anomalib`, `· 混合`), YOLO first, so switching
