@@ -63,7 +63,7 @@ a `tools/` module that `core` imports with the same care as a change to `core`.
 | **Retraining workspaces and handoff** | tools `retraining_workspaces`, `export_review_dataset`, `submission_history`, `operator_job_control`, `retraining_readiness`, `portable_training_package`; core `retraining_options`, `training_batch_version`; GUI `training_workspace_page`, `retraining_*`, `training_batch_dialog`, `model_update_status_dialog`, `training_launcher` | Versioned retraining batches, the handoff JSON to Yolo11_auto_train, launching and monitoring the training worker | [Training Loop](../../../Yolo11_auto_train/docs/SEAMLESS_WORKFLOW.md) |
 | **New models from picked images** | core `new_model_job`, `model_class_names`; GUI `new_model_page` | A `new_model` handoff job kept under `new_models/<job_id>/`: pick images, label in LabelImg (`training_launcher.launch_labelimg`), train from the base weights; tracked by the same job list as retraining | [Engineering Manual §5.3](../manuals/ENGINEERING_MANUAL.md#53-新模型) |
 | **Acceptance app** | `app/acceptance/{main,window,matrix_dialog,headless,color_revision_contract}.py`, `core/services/acceptance_*`, `model_acceptance.py` | Production-equivalent standalone acceptance; YOLO × color-revision matrix; headless deploy gate (called by Yolo11_auto_train's deploy) | [Model Combination Acceptance and Release](../model_lifecycle/MODEL_COMBINATION_ACCEPTANCE.md) and "Acceptance Evidence Layer" below |
-| **Station screen** | GUI `panels/top_bar`, `panels/info_panel`, `panels/image_panel`, `panels/image_source_bar`, `verdict_presentation`, `image_queue`, `theme` | The operator screen: top bar (product selector, active release, 開線 chip, camera/light/auto-trigger state, records and console entries), verdict lamp with one row per check, the saved-image queue (pick, step, drag and drop) and the CIS colour and font tokens | [Operator Manual](../manuals/OPERATOR_MANUAL.md) |
+| **Station screen** | GUI `panels/top_bar`, `panels/info_panel`, `panels/image_panel`, `panels/image_source_bar`, `verdict_presentation`, `image_queue`, `theme` | The operator screen: top bar (product and model type selectors, active release, 開線 chip, camera/light/auto-trigger state, records and console entries), verdict lamp with one row per check, the saved-image queue (pick, step, drag and drop) and the CIS colour and font tokens | [Operator Manual](../manuals/OPERATOR_MANUAL.md) |
 | **Engineering access** | `engineering_settings_page`, the PIN guard in `panels/control_panel.py`, `model_config_dialog` + `model_config_editor` | The PIN-gated engineering console (版本與上線, 模型補訓, 新模型, 設備與系統, 一般與安全); leaving it relocks | [Engineering Manual §5](../manuals/ENGINEERING_MANUAL.md#5-工程控制台) |
 | **Deployment preflight** | `tools/system_check/` (standalone exe), `check_runtime_environment`, `production_readiness_check`, `production_preflight`, `core/runtime_preflight.py` | Can this machine and this config run production? | [System Check](../../tools/system_check/README.md), [Go-Live Checklist](../operations/PRODUCTION_GO_LIVE_CHECKLIST.md) |
 
@@ -247,7 +247,9 @@ Calibration, AutoCalibration, ColorPreflight and LineStart. LineStart
 opens the 開線校正 window once the camera is ready and the product is settled,
 calibrates the light only after the operator confirms the golden sample is in
 the fixture, and holds camera inspection until then unless an engineer
-bypasses it with the PIN. It
+bypasses it with the PIN. A product with no recorded target brightness is held
+too (NEEDS_TARGET, since 2.1.0) until an engineer sets a target on the golden
+sample through the light calibration dialog, behind the PIN. It
 switches pages through
 `workspace_stack` and wires panels, controller actions and view updates. It
 coordinates UI state and must not implement inspection logic. Retraining,
