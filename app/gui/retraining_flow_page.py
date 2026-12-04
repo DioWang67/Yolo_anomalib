@@ -455,6 +455,7 @@ class RetrainingFlowPage(QWidget):
         self.review_button.setText(text("open_review"))
         self.rail_title.setText(text("rail_title"))
         self.hint_1.setText(text("hint_1"))
+        self.review_button_1.setText(text("open_review"))
         self.hint_2.setText(text("hint_2"))
         self.review_button_2.setText(text("open_review"))
         self.progress_button_2.setText(text("open_progress"))

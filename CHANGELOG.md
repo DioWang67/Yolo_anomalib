@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- 模型補訓 step 1's main button (開啟資料複核) had no text: the page labelled
+  every other button on a language switch but never this one, so since the
+  11-30 redesign it showed as a blank blue box. Found while updating the
+  station screenshots on 2026-12-04. A test now fails if any button on the
+  page is left without a label (`app/gui/retraining_flow_page.py`).
+
 ## [2.1.1] - 2026-12-04
 
 PATCH on 2.1.0, cut the day #84 merged. The top bar chooses the product and

@@ -358,6 +358,25 @@ def test_language_switch_relabels_the_steps(page, station) -> None:
     assert page.go_live_button.text() == "Go live"
 
 
+@pytest.mark.parametrize("language", ("zh", "en"))
+def test_every_button_on_the_page_has_a_label(qtbot, language: str) -> None:
+    # Step 1's main button (開啟資料複核) shipped with no text: a blank blue box
+    # on the station from the 11-30 redesign until 2.1.2.
+    from PyQt5.QtWidgets import QPushButton
+
+    widget = RetrainingFlowPage(None, language="zh")
+    qtbot.addWidget(widget)
+    widget.set_language(language)
+
+    unlabelled = [
+        button.objectName() or repr(button)
+        for button in widget.findChildren(QPushButton)
+        if not button.text().strip() and button.icon().isNull()
+    ]
+    assert unlabelled == []
+    assert widget.review_button_1.text() == ("開啟資料複核" if language == "zh" else "Open data review")
+
+
 @pytest.mark.parametrize(
     ("warning", "expected"),
     (
