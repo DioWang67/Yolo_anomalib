@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-04
+
+MINOR on 2.0.2, cut the day #82 merged. Two operator-facing capabilities: the
+top bar's product selector picks the model type, and a product with no target
+brightness waits at line start for an engineer to set one. Nothing that ran
+under 2.0.2 is refused, but LED and PCBA1 have no target today, so their first
+camera inspection after this release needs an engineer. Neither change has
+been run on the production line yet.
+
 ### Added
 - 開線校正 now also holds a product with no target brightness (LED, PCBA1 and
   any newly deployed product) when the camera is used. Such a product used to
@@ -27,6 +36,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its longest entry (`app/gui/panels/top_bar.py`).
 
 ### Changed
+- Both manuals are checked against 2.1.0 (`1190e0c`). Three statements had
+  gone stale: OPERATOR_MANUAL §3.1 said the model type lives only in the
+  engineering console and that a product with no target brightness shows no
+  開線 chip, and ENGINEERING_MANUAL §5.6 said such a product is never held.
+  Both now describe the top-bar model entries and the 設定目標亮度（需 PIN）
+  path; the operator manual's line-start step and the engineering manual's
+  new-product checklist (§6) say a new product needs a target before its first
+  camera inspection. SECURITY.md records the new PIN-gated entry, which opens
+  the existing light calibration dialog and adds no new write path.
 - The RevisionNote records Yolo11_auto_train 0.6.0, which ships the pretrained
   resnet18 so PatchCore trains offline, and the Cable1/A sandbox results: the
   offline-trained PatchCore separates the labelled 2026-07-29 set (AUROC
