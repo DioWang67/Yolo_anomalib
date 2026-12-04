@@ -661,6 +661,7 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         "stats_consecutive": "Consecutive NG",
         "stats_yield": "Yield {value}",
         "topbar_product": "Product",
+        "topbar_model": "Model",
         "topbar_release": "Line release",
         "topbar_release_none": "No release",
         "topbar_release_none_hint": (
@@ -1275,6 +1276,7 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         "stats_consecutive": "連續 NG",
         "stats_yield": "良率 {value}",
         "topbar_product": "產品",
+        "topbar_model": "模型",
         "topbar_release": "產線發版",
         "topbar_release_none": "未發版",
         "topbar_release_none_hint": (

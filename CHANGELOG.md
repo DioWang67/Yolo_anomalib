@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The top bar picks the product and the model type in two selectors, side by
+  side (產品, 模型), instead of one entry per product and type. 2.1.0 listed
+  `PCBA1 · B · YOLO`, `· Anomalib` and `· 混合` as three products, so every
+  type a product gained lengthened the product list; the operator asked for
+  「選產品：選模型」. The product selector lists each product/area once; the
+  model selector lists the chosen one's types, YOLO first, and is shown greyed
+  out when there is only one. Choosing a product in the top bar starts it on
+  YOLO rather than the type the previous product ran. The engineering console's
+  model combo stays and is mirrored; the selection still goes through the same
+  atomic switch (`app/gui/panels/top_bar.py`). Both manuals describe it.
+
 ## [2.1.0] - 2026-12-04
 
 MINOR on 2.0.2, cut the day #82 merged. Two operator-facing capabilities: the
