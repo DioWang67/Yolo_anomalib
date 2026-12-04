@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-04
+
+PATCH on 2.1.1, cut the day #86 merged. 模型補訓 step 1's main button reads
+開啟資料複核 again instead of showing as a blank box. The page sits behind the
+engineering PIN; operators do not see it.
+
 ### Fixed
 - 模型補訓 step 1's main button (開啟資料複核) had no text: the page labelled
   every other button on a language switch but never this one, so since the
