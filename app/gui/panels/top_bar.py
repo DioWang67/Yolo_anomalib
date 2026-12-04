@@ -1,14 +1,13 @@
 """The station's top bar: what is being inspected, with what, on which kit.
 
 Everything an operator used to look for in three places now sits in one row:
-the product selector, the release the line is actually running, the
+the product and model selectors, the release the line is actually running, the
 camera / light / auto-trigger state, the clock, and the two ways off the
 inspection screen.
 """
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
 
@@ -42,6 +41,19 @@ _CLOCK_INTERVAL_MS = 15_000
 def scope_display_text(product: str, area: str) -> str:
     """How a product/area pair reads in the selector: ``Cable1 · A``."""
     return f"{product}{_SCOPE_SEPARATOR}{area}"
+
+
+def _model_type_rank(model_type: str) -> int:
+    """YOLO first, then Anomalib, then fusion; anything else after them."""
+    if model_type in _MODEL_TYPE_ORDER:
+        return _MODEL_TYPE_ORDER.index(model_type)
+    return len(_MODEL_TYPE_ORDER)
+
+
+def _fit_popup(combo: QComboBox) -> None:
+    """Make the popup list as wide as its longest entry, not the closed box."""
+    view = combo.view()
+    view.setMinimumWidth(view.sizeHintForColumn(0) + 2 * view.frameWidth() + 24)
 
 
 def _pill_style(tone_name: str) -> str:
@@ -98,10 +110,16 @@ class StationTopBar(QFrame):
             f"background:{theme.PRIMARY_SOFT};border-radius:6px;}}"
             "QComboBox#scopeSelector {"
             "font-weight:700;padding:5px 10px;min-width:150px;}"
+            "QComboBox#modelTypeSelector {"
+            "font-weight:700;padding:5px 10px;min-width:90px;}"
         )
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self._language = "en"
-        self._scopes: tuple[tuple[str, str, str], ...] = ()
+        # Each product/area once, in the order given; its model types apart.
+        self._scopes: tuple[tuple[str, str], ...] = ()
+        self._types: dict[tuple[str, str], tuple[str, ...]] = {}
+        # False while auto mode locks the selection.
+        self._selection_enabled = True
         self._release: tuple[str, str] | None = None
         self._release_unreadable = False
         self._light_state: tuple[str, int] = ("unknown", 0)
@@ -116,11 +134,21 @@ class StationTopBar(QFrame):
         self.scope_combo = QComboBox(self)
         self.scope_combo.setObjectName("scopeSelector")
         self.scope_combo.setFont(theme.ui_font(12, bold=True))
-        # Entries can carry a model type ("PCBA1 · B · Anomalib"); size the
-        # selector to the longest so none is cut off.
+        # Sized to the longest product name so none is cut off.
         self.scope_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.scope_combo.activated.connect(self._on_scope_activated)
         layout.addWidget(self.scope_combo)
+
+        # The chosen product's model types: one entry per type, however many
+        # a product gains, instead of one product entry per type.
+        self.model_caption = self._caption()
+        layout.addWidget(self.model_caption)
+        self.type_combo = QComboBox(self)
+        self.type_combo.setObjectName("modelTypeSelector")
+        self.type_combo.setFont(theme.ui_font(12, bold=True))
+        self.type_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.type_combo.activated.connect(self._on_type_activated)
+        layout.addWidget(self.type_combo)
 
         layout.addSpacing(14)
         self.release_caption = self._caption()
@@ -197,54 +225,63 @@ class StationTopBar(QFrame):
     # -- scope ---------------------------------------------------------------
 
     def set_scopes(self, scopes: Sequence[tuple[str, ...]]) -> None:
-        """List every deployed scope; keeps the current one.
+        """List every deployed product/area and its model types; keeps the current choice.
 
         Each entry is ``(product, area)`` or ``(product, area, model_type)``.
-        A product/area offering more than one model type gets one entry per
-        type, named after it (``PCBA1 · B · Anomalib``), so the operator can
-        switch type without the engineering console; a single-type scope keeps
-        its short name.
+        The product selector lists each product/area once, in the order given;
+        the model selector beside it lists the chosen one's types, YOLO first.
+        A product that gains a model type gains a model entry, not a product
+        entry (2.1.0 listed ``PCBA1 · B · YOLO / · Anomalib / · 混合`` as three
+        products).
         """
         current = self._current_entry()
-        entries = [
-            (str(scope[0]), str(scope[1]), str(scope[2]) if len(scope) > 2 else "")
-            for scope in scopes
-        ]
-        # Stable sort: scopes keep their order, model types follow _MODEL_TYPE_ORDER.
-        first_seen = {}
-        for product, area, _ in entries:
-            first_seen.setdefault((product, area), len(first_seen))
-        self._scopes = tuple(
-            sorted(
-                entries,
-                key=lambda e: (
-                    first_seen[(e[0], e[1])],
-                    _MODEL_TYPE_ORDER.index(e[2]) if e[2] in _MODEL_TYPE_ORDER else len(_MODEL_TYPE_ORDER),
-                ),
-            )
-        )
+        offered: dict[tuple[str, str], list[str]] = {}
+        for scope in scopes:
+            types = offered.setdefault((str(scope[0]), str(scope[1])), [])
+            model_type = str(scope[2]) if len(scope) > 2 else ""
+            if model_type and model_type not in types:
+                types.append(model_type)
+        self._scopes = tuple(offered)
+        self._types = {
+            scope: tuple(sorted(types, key=_model_type_rank)) for scope, types in offered.items()
+        }
         self._render_scopes()
         if current is not None:
             self.set_current_scope(*current)
+        else:
+            self._render_types()
 
     def _render_scopes(self) -> None:
-        types_per_scope = Counter((product, area) for product, area, _ in self._scopes)
         self.scope_combo.blockSignals(True)
         self.scope_combo.clear()
-        for product, area, model_type in self._scopes:
-            text = scope_display_text(product, area)
-            if types_per_scope[(product, area)] > 1 and model_type:
-                text += _SCOPE_SEPARATOR + self._model_type_label(model_type)
-            self.scope_combo.addItem(text, (product, area, model_type))
-        # The popup list is as wide as its longest entry, not the closed box.
-        view = self.scope_combo.view()
-        view.setMinimumWidth(view.sizeHintForColumn(0) + 2 * view.frameWidth() + 24)
+        for product, area in self._scopes:
+            self.scope_combo.addItem(scope_display_text(product, area), (product, area))
         if not self._scopes:
             self.scope_combo.addItem(tr(self._language, "topbar_no_product"))
-            self.scope_combo.setEnabled(False)
-        else:
-            self.scope_combo.setEnabled(True)
+        self.scope_combo.setEnabled(self._selection_enabled and bool(self._scopes))
         self.scope_combo.blockSignals(False)
+        _fit_popup(self.scope_combo)
+
+    def _render_types(self, wanted: str = "") -> None:
+        """Fill the model selector for the chosen product/area.
+
+        Selects ``wanted`` when the scope offers it, otherwise its first type.
+        Shown even when there is only one, so the screen always says what is
+        inspecting; it can be opened only when there is a choice to make.
+        """
+        scope = self.current_scope()
+        types = self._types.get(scope, ()) if scope is not None else ()
+        self.type_combo.blockSignals(True)
+        self.type_combo.clear()
+        for model_type in types:
+            self.type_combo.addItem(self._model_type_label(model_type), model_type)
+        if types:
+            self.type_combo.setCurrentIndex(types.index(wanted) if wanted in types else 0)
+        self.type_combo.blockSignals(False)
+        self.model_caption.setVisible(bool(types))
+        self.type_combo.setVisible(bool(types))
+        self.type_combo.setEnabled(self._selection_enabled and len(types) > 1)
+        _fit_popup(self.type_combo)
 
     def _model_type_label(self, model_type: str) -> str:
         key = _MODEL_TYPE_KEYS.get(model_type)
@@ -253,50 +290,64 @@ class StationTopBar(QFrame):
     def set_current_scope(self, product: str, area: str, model_type: str = "") -> None:
         """Mirror the selection made elsewhere without emitting.
 
-        The exact model type's entry wins; otherwise the scope's first entry.
+        An unknown product/area is ignored; a model type the scope does not
+        offer falls back to its first.
         """
         # Not findData: a Python tuple round-trips through QVariant as an
         # opaque object, and QComboBox.findData never matches it.
         entries = [self.scope_combo.itemData(i) for i in range(self.scope_combo.count())]
-        wanted = (str(product), str(area), str(model_type))
+        wanted = (str(product), str(area))
         index = next((i for i, data in enumerate(entries) if data == wanted), -1)
-        if index < 0:
-            index = next(
-                (
-                    i
-                    for i, data in enumerate(entries)
-                    if isinstance(data, tuple) and data[:2] == wanted[:2]
-                ),
-                -1,
-            )
         if index < 0:
             return
         self.scope_combo.blockSignals(True)
         self.scope_combo.setCurrentIndex(index)
         self.scope_combo.blockSignals(False)
+        self._render_types(str(model_type))
 
     def _current_entry(self) -> tuple[str, str, str] | None:
-        data = self.scope_combo.currentData()
-        if isinstance(data, tuple) and len(data) == 3:
-            return (str(data[0]), str(data[1]), str(data[2]))
-        return None
+        scope = self.current_scope()
+        if scope is None:
+            return None
+        return (scope[0], scope[1], self.current_model_type() or "")
 
     def current_scope(self) -> tuple[str, str] | None:
-        entry = self._current_entry()
-        return entry[:2] if entry is not None else None
+        data = self.scope_combo.currentData()
+        if isinstance(data, tuple) and len(data) == 2:
+            return (str(data[0]), str(data[1]))
+        return None
 
     def current_model_type(self) -> str | None:
-        entry = self._current_entry()
-        return entry[2] if entry is not None else None
+        """The chosen model type; ``""`` for a scope listed without types."""
+        if self.current_scope() is None:
+            return None
+        data = self.type_combo.currentData()
+        return str(data) if data is not None else ""
 
     def set_scope_enabled(self, enabled: bool) -> None:
         """Auto mode locks the selection, exactly as it locks the old combos."""
-        self.scope_combo.setEnabled(bool(enabled) and bool(self._scopes))
+        self._selection_enabled = bool(enabled)
+        self.scope_combo.setEnabled(self._selection_enabled and bool(self._scopes))
+        self.type_combo.setEnabled(self._selection_enabled and self.type_combo.count() > 1)
 
     def _on_scope_activated(self, index: int) -> None:
+        """A product/area was chosen: it starts on its first model type.
+
+        Not the type the previous product ran: YOLO is each product's main
+        inspection, and another type is something an operator picks on purpose.
+        """
         data = self.scope_combo.itemData(index)
-        if isinstance(data, tuple) and len(data) == 3:
-            self.scope_selected.emit(str(data[0]), str(data[1]), str(data[2]))
+        if not (isinstance(data, tuple) and len(data) == 2):
+            return
+        self._render_types()
+        self.scope_selected.emit(str(data[0]), str(data[1]), self.current_model_type() or "")
+
+    def _on_type_activated(self, index: int) -> None:
+        scope = self.current_scope()
+        model_type = self.type_combo.itemData(index)
+        if scope is None or model_type is None:
+            return
+        self.scope_selected.emit(scope[0], scope[1], str(model_type))
 
     # -- release -------------------------------------------------------------
 
@@ -395,12 +446,15 @@ class StationTopBar(QFrame):
     def set_language(self, language: str) -> None:
         self._language = normalize_language(language)
         self.product_caption.setText(tr(self._language, "topbar_product"))
+        self.model_caption.setText(tr(self._language, "topbar_model"))
         self.release_caption.setText(tr(self._language, "topbar_release"))
         # Rebuilt, not retitled: model type names are translated.
         current = self._current_entry()
         self._render_scopes()
         if current is not None:
             self.set_current_scope(*current)
+        else:
+            self._render_types()
         self._render_release()
         self._render_devices()
         self._apply_navigation_text()
