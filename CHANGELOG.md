@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The RevisionNote records the seeded anomalib training in Yolo11_auto_train
+  (PR #41, `2085bdc`). Two trainings of the Cable1/A PatchCore on identical
+  images used to give different models: replayed through the station path,
+  scores moved by about 0.14 and 13 of 149 verdicts flipped at the 0.5
+  threshold. Seeded, two trainings give the same model and identical scores.
+  The seeded session-held-out evaluation of the 12-01 frames flags 1 of 30
+  unseen normal frames, and only one post-calibration day exists, so the
+  validation row stays BLOCKED. No station code changed.
+
 ## [2.1.2] - 2026-12-04
 
 PATCH on 2.1.1, cut the day #86 merged. 模型補訓 step 1's main button reads
