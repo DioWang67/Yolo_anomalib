@@ -28,7 +28,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a Cable1/A copy with shipped settings that completed and was rejected by
   golden, as expected for a retrain on the champion's own data. No station
   code changed.
-
 - The RevisionNote records a training fix found by importing a new product
   through 新模型 in a sandbox (Yolo11_auto_train PR #49, `a07e51c`). Since the
   2026-10-19 pin, ultralytics saved every station training run under
