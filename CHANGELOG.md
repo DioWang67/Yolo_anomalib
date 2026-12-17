@@ -16,6 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The seeded session-held-out evaluation of the 12-01 frames flags 1 of 30
   unseen normal frames, and only one post-calibration day exists, so the
   validation row stays BLOCKED. No station code changed.
+- The RevisionNote records two training fixes found by running autotrain for
+  real in the current training env (Yolo11_auto_train PR #46, `07938b1`,
+  `33cfdf4`). A label box flush with the image edge, written with six
+  decimals, landed a hair outside the image and failed the whole YOLO
+  augmentation step, which operator retraining also runs. It was latent: the
+  only such boxes in real data are in golden v1, which is never augmented.
+  And a failed autotrain cycle went silent, exiting 0 on every later run. Two
+  Validation Evidence rows (PASS): a public-dataset sandbox where a correct
+  batch became a promotion candidate and a mislabelled one was rejected, and
+  a Cable1/A copy with shipped settings that completed and was rejected by
+  golden, as expected for a retrain on the champion's own data. No station
+  code changed.
 
 ## [2.1.2] - 2026-12-04
 
