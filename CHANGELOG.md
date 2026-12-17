@@ -28,6 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a Cable1/A copy with shipped settings that completed and was rejected by
   golden, as expected for a retrain on the champion's own data. No station
   code changed.
+- The RevisionNote records a training fix found by importing a new product
+  through 新模型 in a sandbox (Yolo11_auto_train PR #49, `a07e51c`). Since the
+  2026-10-19 pin, ultralytics saved every station training run under
+  `runs/detect/runs/<product>/<area>` while evaluation and deploy searched
+  `runs/<product>/<area>`: a new product failed at evaluation, and a Cable1/A
+  retrain would have deployed the July run of the current v1.0.6 as the new
+  model with no error. No retrain had run on this machine since 10-19. One
+  Validation Evidence row (PASS): the new product deployed and replayed through
+  the station path. No station code changed.
 
 ## [2.1.2] - 2026-12-04
 
