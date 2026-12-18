@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.3] - 2026-12-18
+
+PATCH on 2.1.2, cut the day #93 merged. The first inspection after the
+camera's exposure or gain changes now sees a frame at the new setting; it used
+to be judged on one still exposed at the old setting. Also records three
+training fixes (Yolo11_auto_train 0.6.1 to 0.6.3); no other station code
+changed.
+
 ### Fixed
 - The first inspection after the camera's exposure or gain changed (switching
   to a product with other camera settings without a 開線校正 in between) was
