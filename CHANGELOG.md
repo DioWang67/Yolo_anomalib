@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-18
+
+PATCH on 2.2.0, cut the day #97 merged. 開線校正's auto-calibration (and
+光源校正's 自動校正) now measures each step at the exposure it just set; it
+used to judge some steps on the previous step's frame and could stop outside
+its band. No other station behaviour changed.
+
 ### Fixed
 - 開線校正's auto-calibration (and 光源校正's 自動校正, the same loop) judged a
   step on a frame still exposed at the previous step's setting. After each
