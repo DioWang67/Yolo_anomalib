@@ -78,7 +78,13 @@ class DetectionSystem:
     _CAMERA_SETTINGS_RETRY_ATTEMPTS = 3
     _CAMERA_SETTINGS_RETRY_DELAY_SECONDS = 0.05
     _CAMERA_SETTINGS_SETTLE_DELAY_SECONDS = 0.10
-    _CAMERA_SETTINGS_SETTLE_FRAMES = 2
+    #: Frames dropped after an exposure/gain change, *also after a buffer
+    #: clear*. Measured on the station 2026-12-18 (51170 <-> 21453 us, 12
+    #: switches, sleep and a clear that succeeded): the next frame was still at
+    #: the old exposure 12/12, the one after it 11/12, the third 0/12. The
+    #: camera free-runs; frames already exposing when the value changed arrive
+    #: after the clear. Three is one more than was ever seen stale.
+    _CAMERA_SETTINGS_SETTLE_FRAMES = 3
 
     def __init__(
         self,
@@ -752,7 +758,7 @@ class DetectionSystem:
         return False
 
     def _ensure_camera_settings_ready_for_capture(self) -> None:
-        """Apply active camera settings and best-effort discard stale frames.
+        """Apply active camera settings and discard the frames taken before them.
 
         Raises:
             RuntimeError: If the camera is unavailable or rejects the settings.
@@ -765,15 +771,16 @@ class DetectionSystem:
         if not self._camera_settings_need_settle:
             return
 
-        # Allow the hardware to finish its current exposure before flushing its
-        # queue. A transient empty buffer is normal on some cameras, so this
-        # transition must not turn an otherwise retryable acquisition failure
-        # into a failed inspection.
+        # The clear drops frames already queued in the SDK; frames still being
+        # exposed or transferred when the value changed arrive after it, so
+        # the next few are dropped as well, clear or no clear. A transient
+        # empty buffer is normal on some cameras, so this transition must not
+        # turn an otherwise retryable acquisition failure into a failed
+        # inspection.
         time.sleep(self._CAMERA_SETTINGS_SETTLE_DELAY_SECONDS)
         clear_buffer = getattr(camera, "clear_image_buffer", None)
-        if callable(clear_buffer) and clear_buffer():
-            self._camera_settings_need_settle = False
-            return
+        if callable(clear_buffer):
+            clear_buffer()
 
         discarded_frames = 0
         for _ in range(self._CAMERA_SETTINGS_SETTLE_FRAMES):

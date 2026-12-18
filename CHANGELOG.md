@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The first inspection after the camera's exposure or gain changed (switching
+  to a product with other camera settings without a 開線校正 in between) was
+  judged on a frame still exposed at the old setting. After applying new
+  settings the station slept 0.1 s and cleared the SDK buffer, and took the
+  clear as enough; but the camera free-runs, and frames already exposing when
+  the value changed arrive after the clear. Measured on the station camera
+  (51170 <-> 21453 us, 12 switches): the next frame was at the old exposure
+  12/12, the one after it 11/12, the third 0/12. Three frames are now dropped
+  after every settings change, clear or no clear; with the fix the first frame
+  was at the new exposure 12/12. This costs about 0.2 s on the first inspection
+  after a change and nothing otherwise (`core/detection_system.py`).
+
 ### Changed
 - The RevisionNote records the seeded anomalib training in Yolo11_auto_train
   (PR #41, `2085bdc`). Two trainings of the Cable1/A PatchCore on identical
