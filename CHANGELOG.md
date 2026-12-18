@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- 開線校正's auto-calibration (and 光源校正's 自動校正, the same loop) judged a
+  step on a frame still exposed at the previous step's setting. After each
+  exposure change it slept 0.2 s and dropped one frame, without clearing the
+  SDK buffer; the camera free-runs, so the frames already exposing when the
+  value changed arrived afterwards. Measured on the station camera: the
+  measurement was stale in 5 of 12 switches. Run 5 times from 51170 us to
+  Cable1/A's target 46 ± 1 on the same board, the loop took 4-10 steps,
+  swung as low as luma 29, landed anywhere between 18861 and 20741 us, and
+  once stopped reporting 45.7 while the camera then gave 43.4, outside the
+  band. It now settles as inspection does (delay, buffer clear, three dropped
+  frames): 4 steps every time, 20386-20503 us, reported and actual within 0.2
+  (`core/services/calibration_session.py`).
+
+### Changed
+- The settle after an exposure change lives in one place,
+  `core/services/camera_settle.py`, used by inspection, the line start and
+  用相機拍; inspection and 用相機拍 behave as before.
+
 ## [2.2.0] - 2026-12-18
 
 MINOR on 2.1.3, cut the day #95 merged. 新模型 can take a new product's photos
