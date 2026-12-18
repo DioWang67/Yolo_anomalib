@@ -80,6 +80,36 @@ def _get_detection_system():
     return _DetectionSystem
 
 
+class _InFlightCamera:
+    """A free-running camera: frames already exposing when a setting changes
+    still arrive afterwards, and an SDK buffer clear does not reach them."""
+
+    is_initialized = True
+
+    def __init__(self, *, exposure: float, in_flight: int) -> None:
+        self.exposure = exposure
+        self.in_flight = in_flight
+        self._in_flight: list[float] = []
+
+    def set_exposure(self, value: float) -> bool:
+        if value != self.exposure:
+            self._in_flight = [self.exposure] * self.in_flight
+        self.exposure = value
+        return True
+
+    def set_gain(self, value: float) -> bool:
+        return True
+
+    def clear_image_buffer(self) -> bool:
+        return True  # drops queued frames; the in-flight ones come after it
+
+    def capture_frame(self, timeout_ms=None):
+        return [self.capture_frame_exposure()]
+
+    def capture_frame_exposure(self) -> float:
+        return self._in_flight.pop(0) if self._in_flight else self.exposure
+
+
 class TestDetectionSystemIntegration(unittest.TestCase):
     def setUp(self):
         DetectionSystem = _get_detection_system()
@@ -406,8 +436,30 @@ class TestDetectionSystemIntegration(unittest.TestCase):
         self.system.camera.set_exposure.assert_called_once_with(22380.0)
         self.system.camera.set_gain.assert_called_once_with(23.0)
         self.system.camera.clear_image_buffer.assert_called_once()
-        self.system.camera.capture_frame.assert_not_called()
+        # A successful clear is not enough: frames in flight arrive after it
+        # (see test_first_frame_after_an_exposure_change_is_at_the_new_exposure).
+        self.assertEqual(
+            self.system.camera.capture_frame.call_count,
+            self.system._CAMERA_SETTINGS_SETTLE_FRAMES,
+        )
         self.assertFalse(self.system._camera_settings_need_settle)
+
+    def test_first_frame_after_an_exposure_change_is_at_the_new_exposure(self):
+        """Measured on the station 2026-12-18 (51170 <-> 21453 us, 12 switches):
+        after the settle's sleep and a buffer clear that succeeded, the next
+        frame was still at the old exposure 12 times out of 12, the one after
+        it 11 times. The camera free-runs, so frames already exposing when the
+        value changed arrive after the clear, and the first inspection after a
+        product switch was judged on the previous product's exposure."""
+        camera = _InFlightCamera(exposure=51170.0, in_flight=2)
+        self.system.camera = camera
+        self.system.config.exposure_time = "21453.0000"
+        self.system.config.gain = "23.0"
+
+        with patch("core.detection_system.time.sleep"):
+            self.system._ensure_camera_settings_ready_for_capture()
+
+        self.assertEqual(camera.capture_frame_exposure(), 21453.0)
 
     def test_camera_settings_continue_when_transition_frames_are_unavailable(self):
         """An empty transition buffer must not abort an otherwise retryable inspection."""
