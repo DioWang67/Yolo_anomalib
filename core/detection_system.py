@@ -682,6 +682,21 @@ class DetectionSystem:
             return None
         return override[1]
 
+    def station_camera_defaults(self) -> dict[str, Any]:
+        """The global config's camera and JPEG values, before any product.
+
+        A product whose own config does not set exposure or gain starts from
+        these until its line start drives the exposure to its target. ``用相機拍``
+        starts a new product's camera here before driving it to the target
+        brightness the photos are taken at.
+        """
+        base = self._base_config
+        return {
+            "exposure_time": getattr(base, "exposure_time", None),
+            "gain": getattr(base, "gain", None),
+            "jpeg_quality": getattr(base, "jpeg_quality", 95),
+        }
+
     def invalidate_applied_camera_settings(self) -> None:
         """Forget what the camera was last told.
 
