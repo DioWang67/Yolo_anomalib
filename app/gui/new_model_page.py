@@ -5,7 +5,8 @@ one job through four cards, top to bottom:
 
 1. 產品與類別 --- an existing product (its classes are read from the deployed
    model, order locked) or a new one (product, area and classes typed in);
-2. 圖片 --- picked from disk, copied into the job by content hash;
+2. 圖片 --- picked from disk or taken with the station camera (用相機拍,
+   :mod:`app.gui.camera_capture_dialog`), copied into the job by content hash;
 3. 標註 --- LabelImg, opened through the training launcher; labels are
    re-counted when it closes;
 4. 訓練 --- submitted as a ``new_model`` operator job, followed until it
@@ -49,6 +50,7 @@ from PyQt5.QtWidgets import (
 from app.gui import theme
 from app.gui.i18n import normalize_language
 from app.gui.panels.top_bar import scope_display_text
+from core.services.model_config_editor import ModelConfigEditError
 from core.services.new_model_job import (
     DEFAULT_EPOCHS,
     IMAGE_SUFFIXES,
@@ -57,14 +59,25 @@ from core.services.new_model_job import (
     NewModelJob,
     NewModelJobError,
     add_images,
+    apply_station_calibration,
     create_new_model_job,
     discard_draft,
     label_progress,
     load_draft_jobs,
     new_models_root,
+    normalize_class_names,
     read_job,
+    record_station_calibration,
+    station_calibration,
     submit_new_model_job,
+    validate_segment,
     write_annotation_request,
+)
+from core.services.station_capture import (
+    CaptureRequest,
+    CaptureResult,
+    ExposureAdjustment,
+    StationCaptureError,
 )
 
 logger = logging.getLogger(__name__)
@@ -99,6 +112,11 @@ class NewModelSources:
     is_inspection_running: Callable[[], bool] = lambda: False
     #: The page only writes inside an engineering session.
     is_authorized: Callable[[], bool] = lambda: True
+    #: ``(request, parent) -> result``: the 用相機拍 window. ``None`` where the
+    #: page runs without a station camera.
+    open_camera_capture: Callable[[CaptureRequest, QWidget], CaptureResult] | None = None
+    #: Whether a live camera is there to take photos with.
+    camera_ready: Callable[[], bool] = lambda: False
 
     @classmethod
     def for_station(
@@ -112,6 +130,8 @@ class NewModelSources:
         list_scopes: Callable[[], Sequence[tuple[str, str]]],
         is_inspection_running: Callable[[], bool],
         is_authorized: Callable[[], bool],
+        open_camera_capture: Callable[[CaptureRequest, QWidget], CaptureResult] | None = None,
+        camera_ready: Callable[[], bool] = lambda: False,
     ) -> NewModelSources:
         from app.gui.training_launcher import launch_labelimg, launch_retraining_worker
         from core.services.model_class_names import station_class_names
@@ -133,6 +153,8 @@ class NewModelSources:
             ),
             is_inspection_running=is_inspection_running,
             is_authorized=is_authorized,
+            open_camera_capture=open_camera_capture,
+            camera_ready=camera_ready,
         )
 
 
@@ -204,6 +226,13 @@ _T: dict[str, dict[str, str]] = {
         "step2": "② 圖片",
         "pick": "選擇圖片…",
         "pick_more": "加入更多圖片…",
+        "capture": "用相機拍…",
+        "draft_locked": "這是還沒送出的草稿 {scope}，產品與類別已固定。要換產品，請在 ② 按「放棄這個工作」。",
+        "camera_unavailable": "相機未連線：請先在主畫面確認「相機已連線」，再回來拍照。",
+        "capture_added": "已加入 {count} 張相機照片（目標亮度 {target}）；原檔另存在 {folder}",
+        "capture_failed": "無法用相機拍照：{error}",
+        "brightness_written": "已把拍照時的目標亮度 {target} 寫入這個產品的設定；第一次開線會直接調到這個亮度。",
+        "brightness_failed": "無法把拍照時的目標亮度寫入產品設定：{error}。第一次開線時請在光源校正把目標亮度設為 {target}。",
         "images_none": "尚未加入圖片",
         "images_count": "已加入 {count} 張",
         "discard": "放棄這個工作",
@@ -262,6 +291,17 @@ _T: dict[str, dict[str, str]] = {
         "step2": "2. Images",
         "pick": "Choose images...",
         "pick_more": "Add more images...",
+        "capture": "Take photos...",
+        "draft_locked": "Unsubmitted draft {scope}: its product and classes are fixed. To change them, discard the "
+        "job in step 2.",
+        "camera_unavailable": "No camera: check that the main screen shows the camera connected, then come back.",
+        "capture_added": "{count} camera photos added (target brightness {target}); the originals are also kept in "
+        "{folder}",
+        "capture_failed": "Cannot take photos: {error}",
+        "brightness_written": "The photos' target brightness {target} was written into this product's settings; its "
+        "first line start calibrates to it.",
+        "brightness_failed": "Could not write the photos' target brightness into the product's settings: {error}. At "
+        "the first line start, set the target to {target} in light calibration.",
         "images_none": "No images yet",
         "images_count": "{count} images added",
         "discard": "Discard this job",
@@ -346,6 +386,9 @@ class NewModelPage(QWidget):
         self._retry_pending: tuple[str, float] | None = None
         #: The new product whose models were reloaded from here, by job id.
         self._reloaded_job_id: str | None = None
+        #: job_id -> target written into the deployed product's config, or
+        #: ``None`` when its config already had one (nothing written).
+        self._brightness_applied: dict[str, float | None] = {}
         #: job_id -> (first epoch seen, when); the pace estimate starts there.
         self._epoch_marks: dict[str, tuple[int, float]] = {}
         self._status_timer = QTimer(self)
@@ -377,6 +420,7 @@ class NewModelPage(QWidget):
         self.classes_caption.setText(text("classes"))
         self.classes_edit.setPlaceholderText(text("classes_placeholder"))
         self.discard_button.setText(text("discard"))
+        self.capture_button.setText(text("capture"))
         self.label_button.setText(text("label"))
         self.recount_button.setText(text("recount"))
         self.label_hint.setText(text("label_hint"))
@@ -417,6 +461,7 @@ class NewModelPage(QWidget):
             self.new_radio.setChecked(True)
         self._recount()
         self._load_existing_classes()
+        self._apply_capture_brightness()
         self._render()
         self._sync_status_timer()
 
@@ -549,6 +594,11 @@ class NewModelPage(QWidget):
         self.pick_button.setMinimumHeight(40)
         self.pick_button.clicked.connect(self._pick_images)
         row.addWidget(self.pick_button)
+        self.capture_button = QPushButton(card)
+        self.capture_button.setObjectName("secondaryAction")
+        self.capture_button.setMinimumHeight(40)
+        self.capture_button.clicked.connect(self._capture_images)
+        row.addWidget(self.capture_button)
         row.addStretch(1)
         layout.addLayout(row)
         self.discard_button = QPushButton(card)
@@ -713,6 +763,94 @@ class NewModelPage(QWidget):
         self._recount()
         self._render()
 
+    def _capture_images(self) -> None:
+        """Take photos with the station camera and add them like picked ones."""
+        sources = self._sources
+        if sources is None or sources.open_camera_capture is None or not self._writable():
+            return
+        try:
+            request = self._capture_request()
+        except NewModelJobError as exc:
+            self._feedback(str(exc), "ng")
+            return
+        if not sources.camera_ready():
+            self._feedback(self._text("camera_unavailable"), "warn")
+            return
+        try:
+            result = sources.open_camera_capture(request, self)
+        except StationCaptureError as exc:
+            self._feedback(self._text("capture_failed").format(error=exc), "ng")
+            return
+        photos = list(result.photos)
+        if not photos:
+            return
+        self.add_picked_images(photos)
+        if self._job is None or not self.feedback_label.isHidden():
+            return  # the job refused them; the originals stay in the capture folder
+        self._record_capture_brightness(result.adjustment, photos)
+
+    def _record_capture_brightness(self, adjustment: ExposureAdjustment | None, photos: Sequence[Path]) -> None:
+        """The draft keeps the brightness its camera photos were taken at."""
+        target = "-"
+        if adjustment is not None:
+            target = f"{adjustment.target.target_luma:g}"
+            try:
+                record_station_calibration(
+                    self._job,
+                    target_luma=adjustment.target.target_luma,
+                    tolerance=adjustment.target.tolerance,
+                    exposure_time=adjustment.exposure_time,
+                    gain=adjustment.gain,
+                )
+            except (NewModelJobError, OSError, ValueError) as exc:
+                self._feedback(str(exc), "ng")
+                return
+        self._feedback(
+            self._text("capture_added").format(count=len(photos), target=target, folder=photos[-1].parent), "ok"
+        )
+
+    def _capture_request(self) -> CaptureRequest:
+        """Who the photos are for, checked before the camera is touched.
+
+        Thirty photos must not be taken only for the job to refuse the
+        product name or the classes afterwards. A draft whose earlier photos
+        fixed a brightness passes it on, so the new ones match.
+        """
+        job = self._job
+        if job is not None:
+            return CaptureRequest(job.product, job.area, job.existing_product, station_calibration(job))
+        product, area, names = self._requested_scope()
+        normalize_class_names(names)
+        return CaptureRequest(
+            validate_segment(product, "產品名稱"),
+            validate_segment(area, "工位"),
+            self.existing_radio.isChecked(),
+        )
+
+    def _apply_capture_brightness(self) -> None:
+        """A deployed new product gets the brightness its photos were taken at.
+
+        Written once per job, into a config without a target, and only in an
+        engineering session; see ``apply_station_calibration``.
+        """
+        submitted = self._submitted
+        sources = self._sources
+        if submitted is None or sources is None or submitted.state != "deployed":
+            return
+        job = submitted.job
+        if job.existing_product or job.job_id in self._brightness_applied or not sources.is_authorized():
+            return
+        calibration = station_calibration(job)
+        if calibration is None:
+            return
+        try:
+            written = apply_station_calibration(job, sources.models_dir)
+        except (ModelConfigEditError, OSError, ValueError) as exc:
+            target = f"{calibration['target_luma']:g}"
+            self._feedback(self._text("brightness_failed").format(error=exc, target=target), "ng")
+            return
+        self._brightness_applied[job.job_id] = calibration["target_luma"] if written else None
+
     def _discard(self) -> None:
         job = self._job
         if job is None or not self._writable():
@@ -864,6 +1002,7 @@ class NewModelPage(QWidget):
             return
         self._submitted = self._with_pending_retry(latest_submitted_job(self._sources.training_data))
         self._note_epoch(self._submitted)
+        self._apply_capture_brightness()
         self._render()
         self._sync_status_timer()
 
@@ -937,6 +1076,34 @@ class NewModelPage(QWidget):
             return False
         return True
 
+    def _show_draft_scope(self, job: NewModelJob) -> None:
+        """Step 1 shows the draft's own product, not whatever the form last held.
+
+        A draft found again on reopening left the form at its defaults
+        (現有產品 · Cable1 · A) while the job was another product, and the only
+        trace of the real one was a grey caption.
+        """
+        widgets = (self.existing_radio, self.new_radio, self.scope_combo, self.product_edit, self.area_edit)
+        for widget in widgets:
+            widget.blockSignals(True)
+        try:
+            if job.existing_product:
+                self.existing_radio.setChecked(True)
+                index = next(
+                    (i for i in range(self.scope_combo.count()) if self.scope_combo.itemData(i) == (job.product, job.area)),
+                    -1,
+                )
+                if index >= 0:
+                    self.scope_combo.setCurrentIndex(index)
+                self.product_edit.clear()
+            else:
+                self.new_radio.setChecked(True)
+                self.product_edit.setText(job.product)
+                self.area_edit.setText(job.area)
+        finally:
+            for widget in widgets:
+                widget.blockSignals(False)
+
     def _feedback(self, message: str, tone_name: str) -> None:
         if not message:
             self.feedback_label.hide()
@@ -958,6 +1125,8 @@ class NewModelPage(QWidget):
         job = self._job
         has_sources = self._sources is not None
         locked = job is not None
+        if locked:
+            self._show_draft_scope(job)
         existing = self.existing_radio.isChecked()
 
         # Step 1: editable until the job exists, then a record of what it is.
@@ -971,7 +1140,9 @@ class NewModelPage(QWidget):
         self.classes_edit.setEnabled(has_sources and classes_editable)
         if locked:
             self.classes_edit.setText(", ".join(job.class_names))
-            self.classes_note.setText(scope_display_text(job.product, job.area))
+            self.classes_note.setText(
+                self._text("draft_locked").format(scope=scope_display_text(job.product, job.area))
+            )
         elif existing and existing_names:
             self.classes_note.setText(self._text("classes_locked").format(names="、".join(existing_names)))
         elif existing:
@@ -987,6 +1158,9 @@ class NewModelPage(QWidget):
         self.pick_button.setText(self._text("pick_more" if locked else "pick"))
         busy = self._submitted is not None and not self._submitted.finished
         self.pick_button.setEnabled(has_sources and self._labelimg_process is None and (locked or not busy))
+        can_capture = has_sources and self._sources.open_camera_capture is not None
+        self.capture_button.setVisible(can_capture)
+        self.capture_button.setEnabled(can_capture and self.pick_button.isEnabled())
         if busy and not locked:
             self.images_label.setText(self._text("busy"))
         self.discard_button.setVisible(locked)
@@ -1046,6 +1220,9 @@ class NewModelPage(QWidget):
                 text += "\n" + self._text("reloaded_new").format(scope=scope)
             else:
                 text += "\n" + self._text("deployed_existing" if existing else "deployed_new")
+            written = self._brightness_applied.get(job.job_id)
+            if written is not None:
+                text += "\n" + self._text("brightness_written").format(target=f"{written:g}")
             tone_name = "ok"
             self.go_retraining_button.setVisible(existing)
             self.reload_button.setVisible(not existing and not reloaded)

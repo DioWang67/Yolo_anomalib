@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- 新模型 can take its photos with the station camera (用相機拍), next to picking
+  them from disk. A window shows the live view, the target brightness, a
+  shutter (also the Space key) and the brightness readout; each photo goes
+  into the draft job and is also kept in
+  `station_data/captures/<product>/<area>/<date>/` with a record of the
+  target, exposure, gain and brightness it was taken at. Nothing is inspected
+  or written to Result, the inspection history or the shift counts. The
+  engineer takes the photos; the page is behind the engineering PIN.
+  - Photos are taken at the brightness the product will be inspected at.
+    開線校正 drives the exposure to a product's target brightness at every line
+    start, and a new product used to get its target only at its first line
+    start, after its photos were taken: at the 51170 us station default the
+    Cable1 board read luma 110 and clipped 17%, against Cable1/A's target of
+    46. The window now asks for the target first (46 ± 1 by default, as
+    Cable1/A; an existing product's own target, or the draft's earlier one, is
+    fixed), 自動調整曝光 drives the exposure there on the board in the fixture
+    with the line start's controller, and the shutter opens only after that.
+    The draft records the target; once the new product is deployed, the page
+    writes the target, band, exposure and gain into its config (only into a
+    config without a target), so its first line start calibrates to the same
+    brightness instead of holding the line.
+  - Over 8% clipped pixels or a mean brightness under 20 shows a warning; the
+    full-resolution Cable1/A PASS originals since 11-30 clip 2.1-2.2% at ~46.
+    It warns and does not block.
+  - Closing the window puts the camera back at the exposure and gain it had,
+    so the next inspection finds the camera as it left it.
+
+### Fixed
+- 新模型 step 1 shows a reopened draft's own product, area and classes, and
+  says how to change them (discard the job in step 2). It used to keep the
+  form's defaults (現有產品 · Cable1 · A), all greyed out, with the draft's real
+  product only in a grey caption; in the 2026-12-18 station trial the engineer
+  could not tell why nothing in step 1 could be edited.
+
 ## [2.1.3] - 2026-12-18
 
 PATCH on 2.1.2, cut the day #93 merged. The first inspection after the

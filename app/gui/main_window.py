@@ -102,6 +102,7 @@ from app.gui.inspection_version_workspace import (  # noqa: E402
 from app.gui.light_handler import LightHandlerMixin  # noqa: E402
 from app.gui.line_start_handler import LineStartHandlerMixin  # noqa: E402
 from app.gui.model_config_dialog import ModelConfigDialog  # noqa: E402
+from app.gui.camera_capture_handler import camera_ready, run_camera_capture  # noqa: E402
 from app.gui.new_model_page import NewModelPage, NewModelSources  # noqa: E402
 from app.gui.panels.control_panel import ControlPanel  # noqa: E402
 from app.gui.panels.image_panel import ImagePanel  # noqa: E402
@@ -824,6 +825,8 @@ class DetectionSystemGUI(
                     ],
                     is_inspection_running=self.is_detection_running,
                     is_authorized=self._engineering_session_active,
+                    open_camera_capture=self._open_camera_capture,
+                    camera_ready=lambda: camera_ready(self.controller),
                 )
             except (OSError, RuntimeError, ValueError) as exc:
                 self._logger.warning("New-model page has no station sources: %s", exc)
@@ -832,6 +835,19 @@ class DetectionSystemGUI(
             self._new_model_sources_attached = True
             return
         self.new_model_page.refresh()
+
+    def _open_camera_capture(self, request, parent):
+        """From 新模型: take a product's photos with the live camera."""
+        from core.workspace import load_workspace_paths
+
+        return run_camera_capture(
+            controller=self.controller,
+            catalog=self._catalog,
+            station_data=load_workspace_paths().station_data,
+            request=request,
+            language=self.current_language,
+            parent=parent,
+        )
 
     def _show_retraining_flow(self) -> None:
         """From 新模型: a deployed model is accepted and put live in 模型補訓."""

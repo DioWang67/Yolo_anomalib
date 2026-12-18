@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+import yaml
 
 pytest.importorskip("PyQt5", reason="PyQt5 is required for GUI tests")
 pytest.importorskip("pytestqt", reason="pytest-qt is required for GUI tests")
@@ -15,7 +16,12 @@ pytestmark = pytest.mark.gui
 import app.gui.new_model_page as page_module  # noqa: E402
 from app.gui.model_update_status_dialog import load_model_update_jobs  # noqa: E402
 from app.gui.new_model_page import NewModelPage, NewModelSources  # noqa: E402
-from core.services.new_model_job import MIN_LABELLED_IMAGES  # noqa: E402
+from core.services.new_model_job import MIN_LABELLED_IMAGES, station_calibration  # noqa: E402
+from core.services.station_capture import (  # noqa: E402
+    BrightnessTarget,
+    CaptureResult,
+    ExposureAdjustment,
+)
 
 CABLE1_CLASSES = ("Black", "Green", "Orange", "Red", "Yellow")
 
@@ -142,6 +148,156 @@ def test_a_draft_is_picked_up_again_after_reopening(page, sources, tmp_path, qtb
 
     assert again._job.job_id == job_id
     assert again._job.existing_product is True
+
+
+def test_a_reopened_draft_shows_its_own_product_and_how_to_change_it(page, sources, tmp_path, qtbot):
+    """On 2026-12-18 a reopened new-product draft left step 1 showing the
+    defaults (現有產品 · Cable1 · A), all greyed out, with the real product only
+    in a grey caption; the engineer could not tell why nothing could be edited."""
+    page.new_radio.setChecked(True)
+    page.product_edit.setText("test1")
+    page.classes_edit.setText("Red, Blue")
+    page.add_picked_images(_pictures(tmp_path, 1))
+
+    again = NewModelPage(language="zh")
+    qtbot.addWidget(again)
+    again.set_sources(sources)
+
+    assert again.new_radio.isChecked()
+    assert again.product_edit.text() == "test1" and again.area_edit.text() == "A"
+    assert again.classes_edit.text() == "Red, Blue"
+    assert not again.product_edit.isEnabled()
+    assert "test1" in again.classes_note.text() and "放棄這個工作" in again.classes_note.text()
+
+
+# -- step 2 with the station camera (用相機拍) -------------------------------------------
+
+
+def _adjustment(target=46.0, exposure=20910.0):
+    return ExposureAdjustment(
+        success=True,
+        reason="within_tolerance",
+        target=BrightnessTarget(target, 1.0),
+        exposure_time=exposure,
+        gain=23.0,
+        final_luma=target,
+        iterations=4,
+    )
+
+
+def _with_camera(sources, photos, *, ready=True, error=None, adjustment=None):
+    requests = []
+
+    def open_camera_capture(request, parent):
+        requests.append(request)
+        if error is not None:
+            raise error
+        return CaptureResult(photos=tuple(photos), adjustment=adjustment or (_adjustment() if photos else None))
+
+    sources.open_camera_capture = open_camera_capture
+    sources.camera_ready = lambda: ready
+    return requests
+
+
+def test_without_a_station_camera_there_is_no_camera_button(page):
+    assert not page.capture_button.isVisibleTo(page)
+
+
+def test_camera_photos_start_the_job_and_record_their_brightness(page, sources, tmp_path):
+    requests = _with_camera(sources, _pictures(tmp_path, 3))
+    page.new_radio.setChecked(True)
+    page.product_edit.setText("Widget")
+    page.classes_edit.setText("Red, Blue")
+    page.refresh()
+
+    assert page.capture_button.isVisibleTo(page) and page.capture_button.isEnabled()
+    page.capture_button.click()
+
+    assert [(r.product, r.area, r.existing_product, r.recorded) for r in requests] == [("Widget", "A", False, None)]
+    assert len(page._job.images()) == 3
+    assert station_calibration(page._job) == {
+        "target_luma": 46.0, "tolerance": 1.0, "exposure_time": 20910.0, "gain": 23.0
+    }
+    assert "已加入 3 張相機照片" in page.feedback_label.text()
+    assert "目標亮度 46" in page.feedback_label.text()
+
+
+def test_more_camera_photos_keep_the_drafts_brightness(page, sources, tmp_path):
+    first = _with_camera(sources, _pictures(tmp_path, 1))
+    page._capture_images()  # existing product: Cable1 · A
+    extra = tmp_path / "extra.jpg"
+    extra.write_bytes(b"another board")
+    later = _with_camera(sources, [extra], adjustment=_adjustment(exposure=21980.0))
+
+    page._capture_images()
+
+    assert first[0].recorded is None
+    assert (later[0].product, later[0].existing_product) == ("Cable1", True)
+    assert later[0].recorded["target_luma"] == 46.0, "the second session is held to the first one's target"
+    assert len(page._job.images()) == 2
+    assert station_calibration(page._job)["exposure_time"] == 21980.0
+
+
+def test_a_bad_product_name_is_refused_before_the_camera_opens(page, sources, tmp_path):
+    requests = _with_camera(sources, _pictures(tmp_path, 1))
+    page.new_radio.setChecked(True)
+    page.product_edit.setText("a/b")
+    page.classes_edit.setText("Red")
+
+    page._capture_images()
+
+    assert requests == [], "no photo should be taken for a job that would be refused"
+    assert "產品名稱" in page.feedback_label.text()
+
+
+def test_missing_classes_are_refused_before_the_camera_opens(page, sources, tmp_path):
+    requests = _with_camera(sources, _pictures(tmp_path, 1))
+    page.new_radio.setChecked(True)
+    page.product_edit.setText("Widget")
+    page.classes_edit.setText("")
+
+    page._capture_images()
+
+    assert requests == []
+    assert "類別" in page.feedback_label.text()
+
+
+def test_no_camera_is_explained(page, sources, tmp_path):
+    requests = _with_camera(sources, _pictures(tmp_path, 1), ready=False)
+
+    page._capture_images()
+
+    assert requests == []
+    assert "相機未連線" in page.feedback_label.text()
+
+
+def test_a_camera_that_cannot_capture_is_explained(page, sources):
+    from core.services.station_capture import StationCaptureError
+
+    _with_camera(sources, [], error=StationCaptureError("相機拒絕曝光設定 51170 µs"))
+
+    page._capture_images()
+
+    assert page._job is None
+    assert "51170" in page.feedback_label.text()
+
+
+def test_closing_the_camera_without_photos_changes_nothing(page, sources):
+    _with_camera(sources, [])
+
+    page._capture_images()
+
+    assert page._job is None
+    assert page.feedback_label.isHidden()
+
+
+def test_no_camera_photos_without_engineering_access(page, sources, tmp_path):
+    requests = _with_camera(sources, _pictures(tmp_path, 1))
+    sources.is_authorized = lambda: False
+
+    page._capture_images()
+
+    assert requests == []
 
 
 # -- step 3 ------------------------------------------------------------------------------
@@ -281,6 +437,53 @@ def test_a_new_product_is_live_after_a_model_reload(page, tmp_path, monkeypatch)
     spy.assert_called_once()
     assert not page.reload_button.isVisibleTo(page), "done once; the card says so"
     assert "已重新載入" in page.status_label.text()
+
+
+def _submit_camera_job(page, sources, tmp_path, monkeypatch):
+    """A new product whose photos include camera ones, submitted, with the
+    config deployment leaves (no camera keys)."""
+    monkeypatch.setattr(NewModelPage, "_confirm", lambda self, *a: True)
+    page.new_radio.setChecked(True)
+    page.product_edit.setText("Widget")
+    page.classes_edit.setText("Red, Blue")
+    camera_photo = tmp_path / "camera.jpg"
+    camera_photo.write_bytes(b"camera board")
+    _with_camera(sources, [camera_photo])
+    page._capture_images()
+    page.add_picked_images(_pictures(tmp_path, MIN_LABELLED_IMAGES))
+    job = page._job
+    _label_everything(page)
+    page._recount()
+    page._render()
+    page.train_button.click()
+    config = sources.models_dir / "Widget" / "A" / "yolo" / "config.yaml"
+    config.parent.mkdir(parents=True)
+    config.write_text("weights: model.onnx\n", encoding="utf-8")
+    return job, config
+
+
+def test_a_deployed_new_product_is_given_its_photos_brightness(page, sources, tmp_path, monkeypatch):
+    job, config = _submit_camera_job(page, sources, tmp_path, monkeypatch)
+
+    _finish(page, job, state="deployed", progress=100)
+
+    written = yaml.safe_load(config.read_text(encoding="utf-8"))
+    assert written["calibration"] == {"target_luma": 46.0, "tolerance": 1.0}
+    assert float(written["exposure_time"]) == 20910.0
+    assert "目標亮度 46" in page.status_label.text()
+    assert "第一次開線" in page.status_label.text()
+
+
+def test_the_brightness_waits_for_an_engineering_session(page, sources, tmp_path, monkeypatch):
+    job, config = _submit_camera_job(page, sources, tmp_path, monkeypatch)
+    sources.is_authorized = lambda: False
+
+    _finish(page, job, state="deployed", progress=100)
+    assert "calibration" not in config.read_text(encoding="utf-8")
+
+    sources.is_authorized = lambda: True
+    page.refresh()
+    assert yaml.safe_load(config.read_text(encoding="utf-8"))["calibration"]["target_luma"] == 46.0
 
 
 def test_a_failed_job_shows_why(page, tmp_path, monkeypatch):

@@ -35,6 +35,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core.services.model_config_editor import load_model_config, save_calibration_settings
+
 JOB_KIND_NEW_MODEL = "new_model"
 NEW_MODELS_DIRNAME = "new_models"
 LABELLING_DIRNAME = ".labelling"
@@ -498,6 +500,86 @@ def submit_new_model_job(
     # Written last: its presence is what marks the job as submitted.
     _write_json_atomic(job.handoff_path, payload)
     return job.handoff_path
+
+
+# -- the brightness the camera photos were taken at --------------------------------
+
+STATION_CALIBRATION_KEY = "station_calibration"
+
+
+def station_calibration(job: NewModelJob) -> dict[str, float] | None:
+    """The target, band, exposure and gain the job's camera photos were taken at."""
+    try:
+        payload = json.loads(job.record_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    value = payload.get(STATION_CALIBRATION_KEY)
+    return dict(value) if isinstance(value, dict) else None
+
+
+def record_station_calibration(
+    job: NewModelJob,
+    *,
+    target_luma: float,
+    tolerance: float,
+    exposure_time: float,
+    gain: float,
+) -> None:
+    """Keep the brightness the job's camera photos were taken at.
+
+    The first camera session fixes the target; a later one must use the same,
+    or one product's photos would sit at two brightnesses. The exposure is the
+    latest session's: the light moves, the target does not.
+    """
+    if job.submitted:
+        raise NewModelJobError("已送出訓練的工作不能再改拍照亮度")
+    payload = json.loads(job.record_path.read_text(encoding="utf-8"))
+    current = payload.get(STATION_CALIBRATION_KEY)
+    if isinstance(current, dict) and (
+        float(current["target_luma"]) != float(target_luma) or float(current["tolerance"]) != float(tolerance)
+    ):
+        raise NewModelJobError(
+            f"這個工作的照片是在目標亮度 {float(current['target_luma']):g} 拍的，不能改成 {float(target_luma):g}"
+        )
+    payload[STATION_CALIBRATION_KEY] = {
+        "target_luma": float(target_luma),
+        "tolerance": float(tolerance),
+        "exposure_time": float(exposure_time),
+        "gain": float(gain),
+    }
+    _write_json_atomic(job.record_path, payload)
+
+
+def apply_station_calibration(job: NewModelJob, models_dir: str | Path) -> Path | None:
+    """Give a newly deployed product the brightness its photos were taken at.
+
+    Without it the product's first line start holds the line until an
+    engineer records a target, and any target they pick other than the
+    photos' trains at one brightness and inspects at another. Only a new
+    product, and only into a config that has no target yet: a recorded target
+    was set by a person (or by an earlier call) and is never overwritten.
+    Deployments keep it afterwards, as a station-local field.
+
+    Returns:
+        The config written, or ``None`` when there was nothing to do.
+    """
+    calibration = station_calibration(job)
+    if job.existing_product or calibration is None:
+        return None
+    config_path = Path(models_dir) / job.product / job.area / "yolo" / "config.yaml"
+    if not config_path.is_file():
+        return None
+    current = load_model_config(config_path).get("calibration")
+    if isinstance(current, dict) and current.get("target_luma") is not None:
+        return None
+    save_calibration_settings(
+        config_path,
+        exposure_time=calibration["exposure_time"],
+        gain=calibration["gain"],
+        target_luma=calibration["target_luma"],
+        tolerance=calibration["tolerance"],
+    )
+    return config_path
 
 
 # -- helpers ----------------------------------------------------------------------

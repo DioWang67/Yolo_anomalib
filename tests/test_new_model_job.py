@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from core.services.new_model_job import (
     LABELLING_DIRNAME,
@@ -19,12 +20,15 @@ from core.services.new_model_job import (
     NEW_MODELS_DIRNAME,
     NewModelJobError,
     add_images,
+    apply_station_calibration,
     class_schema_hash,
     create_new_model_job,
     discard_draft,
     label_progress,
     load_draft_jobs,
     normalize_class_names,
+    record_station_calibration,
+    station_calibration,
     submit_new_model_job,
     validate_segment,
     write_annotation_request,
@@ -260,3 +264,95 @@ def test_a_submitted_job_is_frozen(tmp_path):
     with pytest.raises(NewModelJobError):
         discard_draft(job)
     assert load_draft_jobs(tmp_path / "data") == []
+
+
+# -- the brightness the camera photos were taken at --------------------------------
+
+
+def _deployed_config(tmp_path, job, text="weights: model.onnx\n"):
+    """What deployment leaves for a new product: a config with no camera keys."""
+    config = tmp_path / "models" / job.product / job.area / "yolo" / "config.yaml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(text, encoding="utf-8")
+    return config
+
+
+def _record(job, target=46.0, exposure=20910.0):
+    record_station_calibration(job, target_luma=target, tolerance=1.0, exposure_time=exposure, gain=23.0)
+
+
+def test_a_job_remembers_the_brightness_its_camera_photos_were_taken_at(tmp_path):
+    job = _job(tmp_path)
+    assert station_calibration(job) is None
+
+    _record(job)
+
+    assert station_calibration(job) == {
+        "target_luma": 46.0, "tolerance": 1.0, "exposure_time": 20910.0, "gain": 23.0
+    }
+
+
+def test_a_later_session_at_the_same_target_keeps_its_own_exposure(tmp_path):
+    """The light moves between sessions; the target is what must not."""
+    job = _job(tmp_path)
+    _record(job, exposure=20910.0)
+
+    _record(job, exposure=21980.0)
+
+    assert station_calibration(job)["exposure_time"] == 21980.0
+
+
+def test_one_jobs_photos_cannot_be_at_two_brightnesses(tmp_path):
+    job = _job(tmp_path)
+    _record(job, target=46.0)
+
+    with pytest.raises(NewModelJobError, match="46"):
+        _record(job, target=60.0)
+    assert station_calibration(job)["target_luma"] == 46.0
+
+
+def test_a_deployed_new_product_gets_its_photos_brightness(tmp_path):
+    """Its first line start then calibrates to it instead of holding the line."""
+    job = _job(tmp_path, count=MIN_LABELLED_IMAGES)
+    _record(job)
+    _label_all(job)
+    submit_new_model_job(job, **_station(tmp_path))
+    config = _deployed_config(tmp_path, job)
+
+    assert apply_station_calibration(job, tmp_path / "models") == config
+
+    written = yaml.safe_load(config.read_text(encoding="utf-8"))
+    assert written["calibration"]["target_luma"] == 46.0
+    assert written["calibration"]["tolerance"] == 1.0
+    assert float(written["exposure_time"]) == 20910.0
+    assert float(written["gain"]) == 23.0
+    assert written["weights"] == "model.onnx", "the rest of the deployed config is kept"
+    assert apply_station_calibration(job, tmp_path / "models") is None, "only once"
+
+
+def test_a_target_a_person_recorded_is_never_overwritten(tmp_path):
+    job = _job(tmp_path)
+    _record(job)
+    config = _deployed_config(tmp_path, job, "calibration:\n  target_luma: 52.0\n  tolerance: 2.0\n")
+
+    assert apply_station_calibration(job, tmp_path / "models") is None
+    assert yaml.safe_load(config.read_text(encoding="utf-8"))["calibration"]["target_luma"] == 52.0
+
+
+def test_nothing_is_written_for_an_existing_product_or_without_camera_photos(tmp_path):
+    existing = _job(tmp_path, product="Cable1", existing_product=True)
+    _record(existing)
+    cable1 = _deployed_config(tmp_path, existing)
+    plain = _job(tmp_path / "second", product="Widget")
+    _deployed_config(tmp_path, plain)
+
+    assert apply_station_calibration(existing, tmp_path / "models") is None
+    assert "calibration" not in cable1.read_text(encoding="utf-8")
+    assert apply_station_calibration(plain, tmp_path / "models") is None
+
+
+def test_nothing_is_written_before_the_product_is_deployed(tmp_path):
+    job = _job(tmp_path)
+    _record(job)
+
+    assert apply_station_calibration(job, tmp_path / "models") is None
