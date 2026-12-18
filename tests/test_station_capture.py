@@ -10,12 +10,12 @@ import cv2
 import numpy as np
 import pytest
 
+from core.services.camera_settle import SETTLE_FRAMES
 from core.services.station_capture import (
     CAPTURES_DIRNAME,
     DEFAULT_TARGET_LUMA,
     DEFAULT_TARGET_TOLERANCE,
     OVEREXPOSED_CLIPPED_FRACTION,
-    SETTLE_FRAMES,
     SOURCE_BRIGHTNESS_TARGET,
     SOURCE_PRODUCT_CONFIG,
     SOURCE_STATION_DEFAULT,

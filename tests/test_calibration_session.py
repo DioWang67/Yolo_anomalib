@@ -158,6 +158,49 @@ def test_run_auto_reports_progress_with_shrinking_error():
     assert steps[-1][3] < steps[0][3]  # error shrinks overall
 
 
+class InFlightCamera(FakeCamera):
+    """Free-running like the station's camera: frames already exposing when the
+    exposure changes still arrive afterwards, a buffer clear notwithstanding.
+    Measured on the station 2026-12-18: up to two such frames."""
+
+    def __init__(self, *, in_flight=2, **kwargs):
+        super().__init__(**kwargs)
+        self.in_flight = in_flight
+        self._pending: list[float] = []
+        self.clears = 0
+
+    def set_exposure(self, exposure_time):
+        if float(exposure_time) != self.exposure:
+            self._pending = [self._luma()] * self.in_flight
+        return super().set_exposure(exposure_time)
+
+    def clear_image_buffer(self):
+        self.clears += 1
+        return True  # drops queued frames; the in-flight ones come after it
+
+    def capture_frame(self):
+        luma = self._pending.pop(0) if self._pending else self._luma()
+        return np.full((8, 8, 3), int(round(luma)), dtype=np.uint8)
+
+
+def test_run_auto_measures_each_step_at_the_exposure_it_just_set():
+    """Measured on the station 2026-12-18 (51170 <-> 21453 us, 12 switches):
+    after the old settle (0.2 s, one dropped frame) the measurement was still
+    at the old exposure in 5 of 12 switches. The loop then judged a step by the
+    previous one's brightness, and could stop on a frame that was not what the
+    camera now gives."""
+    cam = InFlightCamera(light=None, exposure=11000.0, k_led=0.0)  # luma 110, as at 51170 us
+    session = CalibrationSession(cam, None, sleep_fn=lambda _s: None)
+    target = CalibrationTarget(target_luma=46.0, tolerance=1.0)
+
+    outcome = session.run_auto(target, max_iterations=20)
+
+    assert outcome.success is True
+    assert abs(cam._luma() - 46.0) <= 1.0, "the exposure it stopped at really gives the target"
+    assert abs(outcome.final_luma - cam._luma()) <= 1.0, "what it reported is what the camera gives"
+    assert cam.clears >= outcome.iterations, "each step clears the buffer before measuring"
+
+
 def test_run_auto_without_light_uses_exposure_only():
     cam = FakeCamera(light=None, exposure=4000.0, k_led=0.0)
     session = CalibrationSession(cam, None, sleep_fn=lambda _s: None)

@@ -29,6 +29,7 @@ from core.services.auto_calibrator import (
     drive_calibration,
     measure_luma,
 )
+from core.services.camera_settle import drop_stale_frames
 
 
 class CameraLike(Protocol):
@@ -70,8 +71,9 @@ class CalibrationSession:
         camera: Camera exposing capture/get_exposure/get_exposure_range/
             set_exposure/get_gain.
         light: LED controller (``None`` when no light is connected).
-        settle_seconds: Delay after applying a change before re-measuring, so
-            the sensor/LED settle. Kept small; the loop is bounded anyway.
+        settle_seconds: Delay after applying a change, before the buffer is
+            cleared and the stale frames dropped (see
+            :func:`core.services.camera_settle.drop_stale_frames`).
         sleep_fn: Injectable sleep (tests pass a no-op).
     """
 
@@ -200,10 +202,11 @@ class CalibrationSession:
                 self._light.set_brightness(int(led_value))
 
         def settle_fn() -> None:
-            if self._settle_seconds > 0:
-                self._sleep(self._settle_seconds)
-            # Discard one frame so the next measurement reflects the new setting.
-            self._camera.capture_frame()
+            # One dropped frame after the delay was not enough: the frames
+            # still exposing when the value changed arrive later, and the step
+            # was judged on the previous step's brightness (5 of 12 on the
+            # station, 2026-12-18). Settle as inspection does.
+            drop_stale_frames(self._camera, delay=self._settle_seconds, sleep=self._sleep)
 
         return drive_calibration(
             AutoCalibrator(target),

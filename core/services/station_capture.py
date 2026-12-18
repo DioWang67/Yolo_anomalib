@@ -64,6 +64,7 @@ from core.services.auto_calibrator import (
     drive_calibration,
     measure_luma,
 )
+from core.services.camera_settle import drop_stale_frames
 from core.services.new_model_job import NewModelJobError, validate_segment
 
 CAPTURES_DIRNAME = "captures"
@@ -92,14 +93,6 @@ TOO_DARK_MEAN_LUMA = 20.0
 #: How far the camera's read-back exposure may sit from the request; the SDK
 #: rounds to its own step, which is far finer than this.
 EXPOSURE_READBACK_TOLERANCE = 0.02
-SETTLE_DELAY_SECONDS = 0.10
-#: Frames dropped after every exposure change, *even after a buffer clear*, as
-#: inspection does since 2.1.3. Measured on this station 2026-12-18 (51170 <->
-#: 21453 us, 12 switches): after 0.1 s and a clear that succeeded, the next
-#: frame was still at the old exposure 12/12, the one after it 11/12, the third
-#: 0/12. The camera free-runs, so a frame already exposing when the value
-#: changed arrives after the clear. Three: one more than was ever seen stale.
-SETTLE_FRAMES = 3
 
 
 class StationCaptureError(RuntimeError):
@@ -347,8 +340,8 @@ class StationCaptureSession:
     ) -> ExposureAdjustment:
         """Drive the exposure until the full-frame luma sits in the target's band.
 
-        The controller and its loop are 開線校正's; only the settle differs
-        (buffer clear and three dropped frames, see :data:`SETTLE_FRAMES`).
+        The controller, its loop and its settle are 開線校正's
+        (:func:`core.services.camera_settle.drop_stale_frames`).
         Photos are refused until this has succeeded.
 
         Raises:
@@ -433,12 +426,7 @@ class StationCaptureSession:
         )
 
     def _settle(self) -> None:
-        self._sleep(SETTLE_DELAY_SECONDS)
-        clear_buffer = getattr(self._camera, "clear_image_buffer", None)
-        if callable(clear_buffer):
-            clear_buffer()
-        for _ in range(SETTLE_FRAMES):
-            self._camera.capture_frame()
+        drop_stale_frames(self._camera, sleep=self._sleep)
 
 
 def _read_optional(camera: object, method: str) -> float | None:
