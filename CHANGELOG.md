@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-18
+
+MINOR on 2.1.3, cut the day #95 merged. 新模型 can take a new product's photos
+with the station camera, at the brightness its line start will calibrate to;
+the target is written into the product's config when it deploys. The page
+sits behind the engineering PIN; operators do not see it, and nothing it does
+is inspected or counted.
+
 ### Added
 - 新模型 can take its photos with the station camera (用相機拍), next to picking
   them from disk. A window shows the live view, the target brightness, a
