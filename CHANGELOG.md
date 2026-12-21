@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `YOLO11_CAMERA_MOCK=1` for every test (subprocesses inherit it) and refuses
   to run if the real SDK was loaded before it could. Tests only; no station
   behaviour changed.
+- A model-update job (模型補訓 or 新模型) whose training worker stops before
+  taking it now shows as 失敗 with the reason, instead of 等待處理 forever:
+  an unreadable handoff, a failed training runtime check, or a training window
+  that exits (or crashes) first. Fixed on the training side
+  (Yolo11_auto_train 0.6.4); no inference code changed. The engineering manual
+  §9 lists the three messages and what to do.
 
 ## [2.2.1] - 2026-12-18
 
