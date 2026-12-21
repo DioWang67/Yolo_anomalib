@@ -89,6 +89,53 @@ def test_initial_target_and_tolerance_prefilled(dialog):
     assert dlg._tolerance_spin.value() == pytest.approx(5.0)
 
 
+def _open_without(qtbot, tmp_path, *, initial_target=None, initial_tolerance=None, language="zh_TW"):
+    dlg = CalibrationDialog(
+        config_path=tmp_path / "config.yaml",
+        session=FakeSession(),
+        save_fn=SaveSpy(),
+        initial_target=initial_target,
+        initial_tolerance=initial_tolerance,
+        language=language,
+    )
+    qtbot.addWidget(dlg)
+    dlg._timer.stop()
+    return dlg
+
+
+def test_a_product_without_a_target_starts_from_the_stations_validated_target(qtbot, tmp_path):
+    """The default was 128 ± 4; Cable1/A's line-start target is 46 ± 1.
+
+    This dialog is where 開線校正's 設定目標亮度 sends an engineer for a product
+    with no target, so 自動校正 at the old default drove that product's first
+    target to an overexposed board.
+    """
+    from core.services.station_capture import DEFAULT_TARGET_LUMA, DEFAULT_TARGET_TOLERANCE
+
+    dlg = _open_without(qtbot, tmp_path)
+
+    assert dlg._target_spin.value() == pytest.approx(DEFAULT_TARGET_LUMA)
+    assert dlg._tolerance_spin.value() == pytest.approx(DEFAULT_TARGET_TOLERANCE)
+    assert not dlg._default_hint.isHidden()
+    assert "46" in dlg._default_hint.text()
+
+
+def test_a_saved_target_without_a_tolerance_shows_the_band_the_line_start_uses(qtbot, tmp_path):
+    """With no tolerance in the config the line start falls back to CalibrationTarget's."""
+    from core.services.auto_calibrator import CalibrationTarget
+
+    dlg = _open_without(qtbot, tmp_path, initial_target=52.0)
+
+    assert dlg._target_spin.value() == pytest.approx(52.0)
+    assert dlg._tolerance_spin.value() == pytest.approx(CalibrationTarget(target_luma=52.0).tolerance)
+    assert dlg._default_hint.isHidden()
+
+
+def test_a_saved_target_hides_the_station_default_hint(dialog):
+    dlg, _, _ = dialog
+    assert dlg._default_hint.isHidden()
+
+
 def test_record_saves_hardware_and_updates_target(dialog):
     dlg, session, save_spy = dialog
     dlg._on_record()

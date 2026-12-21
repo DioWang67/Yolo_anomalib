@@ -393,6 +393,11 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         "calib_current_luma": "Current brightness (luma)",
         "calib_target_luma": "Target brightness",
         "calib_tolerance": "Tolerance (+/-)",
+        "calib_default_target_hint": (
+            "This product has no target brightness yet. Filled in: {target} ± {tolerance}, the "
+            "station's only validated target (Cable1/A's line start). With the golden sample in "
+            "the fixture, Record or Auto Calibrate saves it as this product's target."
+        ),
         "calib_record_btn": "Record Current Values",
         "calib_auto_btn": "Auto Calibrate",
         "calib_close_btn": "Close",
@@ -1037,6 +1042,10 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         "calib_current_luma": "目前亮度 (luma)",
         "calib_target_luma": "目標亮度",
         "calib_tolerance": "容差 (±)",
+        "calib_default_target_hint": (
+            "這個產品還沒有目標亮度，先帶入 {target} ± {tolerance}：本站唯一驗證過的目標"
+            "（Cable1/A 的開線目標）。黃金樣本放上治具後，按「記錄目前值」或「自動校正」才會存成這個產品的目標。"
+        ),
         "calib_record_btn": "記錄目前值",
         "calib_auto_btn": "自動校正",
         "calib_close_btn": "關閉",

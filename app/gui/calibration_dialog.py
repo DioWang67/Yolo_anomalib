@@ -36,10 +36,13 @@ from core.services.auto_calibrator import (
     CalibrationTarget,
 )
 from core.services.calibration_session import CalibrationSession
+from core.services.station_capture import DEFAULT_TARGET_LUMA, DEFAULT_TARGET_TOLERANCE
 
 _LIVE_LUMA_INTERVAL_MS = 500
-_DEFAULT_TARGET_LUMA = 128.0
-_DEFAULT_TOLERANCE = 4.0
+#: The band the line start holds a product to when its config records a target
+#: but no tolerance (``auto_calibration_handler`` builds ``CalibrationTarget``
+#: without one), so the dialog shows what the line start will use.
+_LINE_START_DEFAULT_TOLERANCE = CalibrationTarget(target_luma=0.0).tolerance
 _PREVIEW_MIN_WIDTH = 360
 _PREVIEW_MIN_HEIGHT = 240
 
@@ -135,10 +138,7 @@ class CalibrationDialog(QDialog):
         self.setWindowTitle(self._t("calib_title"))
         self.setMinimumWidth(380)
         self._build_ui()
-        if initial_target is not None:
-            self._target_spin.setValue(float(initial_target))
-        if initial_tolerance is not None:
-            self._tolerance_spin.setValue(float(initial_tolerance))
+        self._prefill_target(initial_target, initial_tolerance)
 
         self._timer = QTimer(self)
         self._timer.setInterval(_LIVE_LUMA_INTERVAL_MS)
@@ -150,6 +150,28 @@ class CalibrationDialog(QDialog):
     def _t(self, key: str, **kwargs: object) -> str:
         text = tr(self._language, key)
         return text.format(**kwargs) if kwargs else text
+
+    def _prefill_target(self, initial_target: float | None, initial_tolerance: float | None) -> None:
+        """Show the product's own target, or the station's validated one.
+
+        A product with no target reaches this dialog from 開線校正's
+        設定目標亮度. It used to open at 128 ± 4, far from Cable1/A's 46 ± 1,
+        so 自動校正 there would have set the product's first target on an
+        overexposed board. It now starts where 用相機拍 starts a new product,
+        and says so.
+        """
+        if initial_target is None:
+            target, tolerance = DEFAULT_TARGET_LUMA, DEFAULT_TARGET_TOLERANCE
+        else:
+            target, tolerance = initial_target, _LINE_START_DEFAULT_TOLERANCE
+        if initial_tolerance is not None:
+            tolerance = initial_tolerance
+        self._target_spin.setValue(float(target))
+        self._tolerance_spin.setValue(float(tolerance))
+        self._default_hint.setText(
+            self._t("calib_default_target_hint", target=f"{target:g}", tolerance=f"{tolerance:g}")
+        )
+        self._default_hint.setVisible(initial_target is None)
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -176,15 +198,23 @@ class CalibrationDialog(QDialog):
         self._target_spin = QDoubleSpinBox()
         self._target_spin.setRange(0.0, 255.0)
         self._target_spin.setDecimals(1)
-        self._target_spin.setValue(_DEFAULT_TARGET_LUMA)
         form.addRow(self._t("calib_target_luma"), self._target_spin)
 
         self._tolerance_spin = QDoubleSpinBox()
         self._tolerance_spin.setRange(0.5, 64.0)
         self._tolerance_spin.setDecimals(1)
-        self._tolerance_spin.setValue(_DEFAULT_TOLERANCE)
         form.addRow(self._t("calib_tolerance"), self._tolerance_spin)
         layout.addLayout(form)
+
+        # Only for a product with no target yet; text and visibility are set
+        # by _prefill_target.
+        self._default_hint = QLabel()
+        self._default_hint.setWordWrap(True)
+        self._default_hint.setStyleSheet(
+            f"color: {theme.WARN.on_soft}; background-color: {theme.WARN.soft}; "
+            f"border: 1px solid {theme.WARN.border}; padding: 4px;"
+        )
+        layout.addWidget(self._default_hint)
 
         self._status_label = QLabel("")
         self._status_label.setWordWrap(True)
