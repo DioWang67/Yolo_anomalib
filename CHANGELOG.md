@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.2] - 2026-12-21
+
+PATCH on 2.2.1, cut the day #102 merged. 光源校正 starts a product that has
+no target brightness at the station's validated target (46 ± 1) instead of
+128 ± 4. Also recorded: the test suite no longer touches the station camera
+(#100), and training 0.6.4 marks a model-update job its worker cannot take as
+failed instead of leaving it queued (#101, docs only on this side). No other
+station behaviour changed.
+
 ### Fixed
 - The test suite no longer touches the station camera. The 24 tests of
   `TestDetectionSystemIntegration` (`tests/test_detection_system.py`) built
