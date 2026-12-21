@@ -561,7 +561,7 @@ Position golden manifest has no eligible samples in the holdout image directory
 
 | 狀態 | 工程判讀 |
 | --- | --- |
-| 等待處理 | 已建立工作，尚未進入處理 |
+| 等待處理 | 已建立工作，訓練程序尚未接手。訓練端在接手前停下時會改成`失敗`並寫明原因（訓練 0.6.4 起；之前會一直停在這裡） |
 | 累積改善案例 | 資料安全保存但不足以訓練 |
 | 等待補標 | LabelImg 工作尚未完成 |
 | 準備資料 | 正在 lint、增強或切分 |
@@ -594,6 +594,9 @@ waiting_annotation、failed 或 cancelled 等可處理狀態啟用。
 | 訊息 | 原因與處置 |
 | --- | --- |
 | `already has an active training job` | 已有同產品／工位工作；回到進度頁續用原工作 |
+| `無法讀取這個訓練工作，未開始訓練` | 交接檔沒通過訓練端的檢查，error 是原因（例如 `training_options.epochs must be between 20 and 300.`）。重試同一筆會再失敗；修正原因後重新送出 |
+| `訓練環境檢查失敗，未開始訓練` | 訓練用的 Python 環境不符合鎖定版本；在這台電腦執行訓練專案的 `open_operator_training.bat --check` 看缺什麼 |
+| `訓練程式啟動失敗，未開始訓練` | 訓練視窗在接手工作前就結束（包含程式當掉）；輸出在檢測端 log，新模型工作另有工作目錄的 `worker.log` |
 | `Training was not started` | 檢查 handoff、標註與啟動程序 |
 | `Identical images have conflicting labels` | 同 SHA-256 圖片標註衝突；人工統一真值 |
 | `Position golden manifest has no eligible samples` | 依第 8.3 節補位置專用證據 |
