@@ -29,6 +29,16 @@ from pathlib import Path
 
 import pytest
 
+# Tests never drive the station camera. MvImport/MvCameraControl_class.py picks
+# its DLL once, at import, so this has to be set before anything below imports
+# project code. Without it the suite loaded the real Hikrobot SDK and, on the
+# station PC, held the real camera while it ran (2026-12-18), taking it away
+# from the inspection GUI. Forced rather than defaulted: a shell left with
+# YOLO11_CAMERA_MOCK=0 must not put the suite back on the real device.
+# Subprocesses started by tests inherit it.
+_CAMERA_MOCK_ENV_VAR = "YOLO11_CAMERA_MOCK"
+os.environ[_CAMERA_MOCK_ENV_VAR] = "1"
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -288,6 +298,27 @@ def pytest_configure(config):
     if basetemp is None:
         return
     _validated_external_basetemp(basetemp, source="--basetemp")
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """Refuse to run any test once the real camera SDK has been loaded.
+
+    Forcing ``YOLO11_CAMERA_MOCK`` above only helps if it happens before the
+    binding module is first imported. Something that imports it earlier (a
+    ``-p`` plugin, sitecustomize) has already loaded the real DLL, and the first
+    test that connects would open the station camera. Checked after collection,
+    when every test module has been imported and no test has run yet.
+    """
+    del session
+    binding = sys.modules.get("MvImport.MvCameraControl_class")
+    if binding is None or isinstance(binding.MvCamCtrldll, binding.MockMvCamCtrldll):
+        return
+    pytest.exit(
+        "The real Hikrobot camera SDK was loaded before tests/conftest.py could "
+        f"set {_CAMERA_MOCK_ENV_VAR}=1, so tests could open the station camera. "
+        "Remove whatever imports MvImport before pytest collects the suite.",
+        returncode=pytest.ExitCode.USAGE_ERROR,
+    )
 
 
 def _live_station_data_roots() -> tuple[Path, ...]:

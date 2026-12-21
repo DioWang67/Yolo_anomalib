@@ -30,6 +30,16 @@ def test_dll_path_is_derived_from_repo_layout():
     assert Path(mvs_binding.dll_path) == expected
 
 
+def test_suite_runs_on_the_mock_camera_sdk():
+    """tests/conftest.py forces the mock SDK for the whole suite.
+
+    With the real DLL loaded, any test that reaches MVSCamera.connect opens the
+    station camera with exclusive access, which on the station PC takes it away
+    from the running inspection GUI.
+    """
+    assert isinstance(mvs_binding.MvCamCtrldll, mvs_binding.MockMvCamCtrldll)
+
+
 def test_enum_devices_reports_dll_load_failure(mock_config, monkeypatch):
     """A DLL load failure must not be misreported as 'no devices found'."""
     monkeypatch.setattr(
