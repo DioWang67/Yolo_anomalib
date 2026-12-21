@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The test suite no longer touches the station camera. The 24 tests of
+  `TestDetectionSystemIntegration` (`tests/test_detection_system.py`) built
+  `DetectionSystem` with the camera on and then replaced it with a mock, so on
+  the station PC each of them went through the real SDK: enumerate, and with
+  the camera free, open it with exclusive access and push the mock config's
+  values (exposure 1 µs, gain 1) before the test swapped it out. A suite run
+  held the camera the inspection GUI needed (seen 2026-12-18). The setup now
+  passes `initialize_camera=False`, and `tests/conftest.py` forces
+  `YOLO11_CAMERA_MOCK=1` for every test (subprocesses inherit it) and refuses
+  to run if the real SDK was loaded before it could. Tests only; no station
+  behaviour changed.
+
 ## [2.2.1] - 2026-12-18
 
 PATCH on 2.2.0, cut the day #97 merged. 開線校正's auto-calibration (and

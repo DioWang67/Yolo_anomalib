@@ -119,7 +119,11 @@ class TestDetectionSystemIntegration(unittest.TestCase):
                 max_cache_size=5,
                 buffer_limit=10,
             )
-            self.system = DetectionSystem(config_path=None)
+            # initialize_camera=False: the camera is replaced by a mock on the
+            # next line. Letting the constructor connect first sent every test
+            # here through the real camera SDK; on the station PC that meant
+            # opening the station camera before the mock replaced it.
+            self.system = DetectionSystem(config_path=None, initialize_camera=False)
             self.system.camera = MagicMock()
             self.system.camera.capture_frame.return_value = MagicMock()
 
