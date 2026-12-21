@@ -25,6 +25,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that exits (or crashes) first. Fixed on the training side
   (Yolo11_auto_train 0.6.4); no inference code changed. The engineering manual
   §9 lists the three messages and what to do.
+- 光源校正 opened at a target of 128 ± 4 for a product with no target
+  brightness, far from the station's only validated target (Cable1/A's line
+  start, 46 ± 1). This is the window 開線校正's 設定目標亮度 opens for such a
+  product (LED, PCBA1, a new product without camera photos), so 自動校正 at the
+  default would have set its first target on an overexposed board. It now
+  starts at 46 ± 1, the same value 用相機拍 starts a new product at
+  (`core/services/station_capture.py`), and a note in the window says where
+  the value comes from and that Record or Auto Calibrate saves it. A product
+  with a saved target is unchanged: its own target, and ± 4 when its config has
+  no tolerance, the band the line start then uses.
+  `app/gui/calibration_dialog.py`.
+- `tools/system_check/README.md`'s example command used the `yolo_anomalib`
+  environment, which was removed from the station on 2026-12-21; it now uses
+  `yolo_infer_py311`.
 
 ## [2.2.1] - 2026-12-18
 

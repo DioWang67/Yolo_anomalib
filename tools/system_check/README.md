@@ -41,7 +41,7 @@ Everything below is optional, for people who want more than the default run.
 
 ```powershell
 # From a source checkout, using the application's environment
-D:\miniconda\envs\yolo_anomalib\python.exe -m tools.system_check
+D:\miniconda\envs\yolo_infer_py311\python.exe -m tools.system_check
 
 # Point at an installation explicitly
 .\system_check.exe --app-root "D:\yolo11_inference"
