@@ -580,9 +580,9 @@ Position golden manifest has no eligible samples in the holdout image directory
 | 等待補標 | LabelImg 工作尚未完成 |
 | 準備資料 | 正在 lint、增強或切分 |
 | 模型訓練 | 訓練程序持有工作 |
-| 品質驗證 | 正在評估 challenger 與 incumbent |
-| 部署模型 | 正在發布版本化產物 |
-| 部署完成 | 全部 Gate 通過且已部署到站上；不代表產線已在使用（見下方） |
+| 品質驗證 | 正在評估 challenger 與 incumbent，接著跑冒煙推論、品質彙整與報告 |
+| 部署模型 | 正在發布版本化產物；補訓的最後一步（訓練 0.7.1 起，之前部署排在冒煙推論、品質彙整與報告之前） |
+| 部署完成 | 全部 Gate 通過且已部署到站上；只有站點的部署清單記錄了這筆工作才會顯示（訓練 0.7.1 起）。不代表產線已在使用（見下方） |
 | 失敗 | 檢查目前說明與 error；舊模型仍保留 |
 | 已停止 | 可安全續訓 |
 | 心跳中斷 | 先確認原程序，不得立即開第二份 |
@@ -601,7 +601,9 @@ Position golden manifest has no eligible samples in the holdout image directory
 
 續訓前確認原 PID 不再活動。`繼續這筆補訓`只在 queued、
 waiting_annotation、failed 或 cancelled 等可處理狀態啟用。
-安全停止以控制要求交給訓練程序，不用 Task Manager 強殺。
+安全停止以控制要求交給訓練程序，不用 Task Manager 強殺。部署開始寫入站點前收到的停止會讓這次不部署、
+顯示`已停止`；開始寫入後才收到的停止不會中斷寫入，部署完成後顯示`部署完成`並註明停止來得太晚（訓練 0.7.1 起；
+之前一律顯示`已停止`，即使新模型已經寫入站點）。
 
 常見失敗：
 
@@ -612,6 +614,8 @@ waiting_annotation、failed 或 cancelled 等可處理狀態啟用。
 | `訓練環境檢查失敗，未開始訓練` | 訓練用的 Python 環境不符合鎖定版本；在這台電腦執行訓練專案的 `open_operator_training.bat --check` 看缺什麼 |
 | `訓練程式啟動失敗，未開始訓練` | 訓練視窗在接手工作前就結束（包含程式當掉）；輸出在檢測端 log，新模型工作另有工作目錄的 `worker.log` |
 | `Training was not started` | 檢查 handoff、標註與啟動程序 |
+| `部署沒有留下屬於本工作的紀錄` | 流程跑完，但站點的部署清單沒有這筆工作的新紀錄（例如部署被關掉或略過）；站點沒有換模型。檢查訓練設定的 deploy 與 worker log（訓練 0.7.1 起；之前會顯示部署完成） |
+| `收到停止要求時已在寫入站點，模型已部署完成` | 不是錯誤：停止來得太晚，新模型已部署，照部署完成處理 |
 | `Identical images have conflicting labels` | 同 SHA-256 圖片標註衝突；人工統一真值 |
 | `Position golden manifest has no eligible samples` | 依第 8.3 節補位置專用證據 |
 | 品質比較未通過 | 保留 incumbent；分析 precision/recall/mAP 與案例 |
