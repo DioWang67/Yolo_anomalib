@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -43,6 +43,7 @@ from core.services.deployment_liveness import (
 )
 from tools.operator_job_control import (
     OperatorJobControlError,
+    deploy_declined,
     request_operator_job_cancel,
 )
 from tools.process_liveness import heartbeat_is_stale, is_process_active
@@ -57,6 +58,10 @@ STATE_LABELS = {
     "preparing_dataset": ("準備資料", "Preparing dataset"),
     "training": ("模型訓練", "Training"),
     "evaluating": ("品質驗證", "Evaluating"),
+    # A new-model job whose evaluation passed; nothing is deployed until an
+    # engineer approves it on the 新模型 page (or declines it).
+    "awaiting_approval": ("等待同意部署", "Awaiting approval to deploy"),
+    "declined": ("不部署", "Not deployed"),
     "deploying": ("部署模型", "Deploying"),
     "deployed": ("部署完成", "Deployed"),
     "failed": ("失敗", "Failed"),
@@ -77,6 +82,8 @@ STATE_COLORS = {
     "waiting_feedback": f"{theme.WARN.soft}",
     "training": f"{theme.PRIMARY_SOFT}",
     "evaluating": f"{theme.PRIMARY_SOFT}",
+    "awaiting_approval": f"{theme.WARN.soft}",
+    "declined": f"{theme.CANVAS}",
     "deploying": f"{theme.OK.soft}",
     "invalid": f"{theme.NG.soft}",
 }
@@ -96,6 +103,7 @@ STATE_STEP_INDEX = {
     "preparing_dataset": 2,
     "training": 2,
     "evaluating": 3,
+    "awaiting_approval": 3,
     "deploying": 4,
     "deployed": 4,
     "cancelling": 2,
@@ -147,7 +155,7 @@ JOB_PAGE_SIZE = 100
 NORMAL_REFRESH_INTERVAL_MS = 3000
 LARGE_HISTORY_REFRESH_INTERVAL_MS = 15000
 CLEARABLE_JOB_STATES = frozenset(
-    {"deployed", "failed", "cancelled", "invalid", "waiting_feedback"}
+    {"deployed", "failed", "cancelled", "invalid", "waiting_feedback", "declined"}
 )
 RESUMABLE_JOB_STATES = frozenset(
     {"queued", "waiting_annotation", "failed", "cancelled"}
@@ -217,6 +225,9 @@ class ModelUpdateJob:
     deployed_weight_sha256: str = ""
     #: "retrain", or "new_model" for a model trained from scratch (新模型).
     job_kind: str = "retrain"
+    #: What an "awaiting_approval" job's evaluation judged (weights, sha256,
+    #: evaluation result, report); empty otherwise.
+    candidate: dict[str, Any] = field(default_factory=dict)
 
 
 def _job_dirs(root: Path) -> list[Path]:
@@ -304,6 +315,8 @@ def load_model_update_jobs(data_root: str | Path) -> list[ModelUpdateJob]:
             and control_request_id
             != str(status.get("handled_control_request_id") or "").strip()
         )
+        if deploy_declined(status, control):
+            state, message = "declined", "已選擇不部署"
         if (
             state in PROCESS_BOUND_JOB_STATES
             and training_process_id > 0
@@ -365,6 +378,7 @@ def load_model_update_jobs(data_root: str | Path) -> list[ModelUpdateJob]:
                 deployed_version=str(status.get("deployed_version") or "").strip(),
                 deployed_weight_sha256=_normalized_sha256(status.get("deployed_weight_sha256")),
                 job_kind=str(handoff.get("job_kind") or "retrain"),
+                candidate=dict(status.get("candidate") or {}) if isinstance(status.get("candidate"), dict) else {},
             )
         )
     return sorted(
