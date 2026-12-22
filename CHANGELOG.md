@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+- Records Yolo11_auto_train's fix of the retrain order (training #59, 0.7.1 on
+  merge). A 模型補訓 job now deploys last, after the smoke inference, QC summary
+  and report, so a failure before it leaves the station untouched. The job's
+  last state follows the station: it shows 部署完成 only when the station's
+  manifest records this job, and a stop that arrives while files are written
+  ends as 部署完成 with a note. Engineering manual §9 (states, stop behaviour,
+  the two new messages) and operator manual §11 (stop while writing) are
+  updated. No inference code changes.
+
 ## [2.3.0] - 2026-12-22
 
 MINOR on 2.2.2, cut the day #104 merged. 新模型 no longer deploys a new
