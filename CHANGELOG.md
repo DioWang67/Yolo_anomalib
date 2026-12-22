@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-22
+
+MINOR on 2.2.2, cut the day #104 merged. 新模型 no longer deploys a new
+product's model by itself: the job stops at 等待同意部署, the page shows the
+metrics against their thresholds, the weakest class, the evaluated weights and
+how many original photos the verdict rests on, and 同意部署 (PIN) deploys
+exactly those weights. 用相機拍 and step 2 ask for photos of different boards.
+Needs Yolo11_auto_train 0.7.0 (#56, cut in #57); either side alone leaves jobs
+in a state the other cannot read. Retraining is unchanged. The README (adding
+a new product), operator manual §11 (等待同意部署 and 不部署 in the progress
+list) and the module architecture (EN and ZH_TW) now include the approval step.
+
 ### Added
 - 新模型 no longer deploys on its own. Training and evaluation run as before,
   and the full report is written; when the evaluation passes, the job stops
