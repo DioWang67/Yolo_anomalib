@@ -24,7 +24,7 @@ import logging
 import re
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import IO, Any
 
@@ -48,6 +48,7 @@ from PyQt5.QtWidgets import (
 )
 
 from app.gui import theme
+from app.gui.deploy_approval_view import approval_summary_lines, candidate_report, candidate_sha
 from app.gui.i18n import normalize_language
 from app.gui.panels.top_bar import scope_display_text
 from core.services.model_config_editor import ModelConfigEditError
@@ -79,13 +80,15 @@ from core.services.station_capture import (
     ExposureAdjustment,
     StationCaptureError,
 )
+from tools.operator_job_control import AWAITING_APPROVAL, OperatorJobControlError, request_deploy_decision
 
 logger = logging.getLogger(__name__)
 
 #: How often a submitted job's status file is re-read while the page is shown.
 _STATUS_POLL_MS = 3000
-#: States after which the training side will not write again.
-_FINISHED_STATES = frozenset({"deployed", "failed", "cancelled", "waiting_feedback", "invalid"})
+#: States after which the training side will not write again. "declined" is
+#: an engineer's 不部署 on a candidate (derived from control.json).
+_FINISHED_STATES = frozenset({"deployed", "failed", "cancelled", "waiting_feedback", "invalid", "declined"})
 #: Finished, but worth starting the same job again (it resumes its checkpoint).
 _RETRYABLE_STATES = frozenset({"failed", "cancelled"})
 #: The training side reports "模型訓練中：Epoch 3/20" while YOLO trains.
@@ -174,6 +177,8 @@ class SubmittedJob:
     message: str
     error: str
     handoff_path: Path
+    #: The evaluated candidate while the job awaits approval; empty otherwise.
+    candidate: dict[str, Any] = field(default_factory=dict)
 
     @property
     def finished(self) -> bool:
@@ -182,6 +187,11 @@ class SubmittedJob:
     @property
     def retryable(self) -> bool:
         return self.state in _RETRYABLE_STATES
+
+    @property
+    def awaiting_approval(self) -> bool:
+        """Evaluated and waiting for an engineer; no process is running for it."""
+        return self.state == AWAITING_APPROVAL
 
 
 def latest_submitted_job(training_data: str | Path) -> SubmittedJob | None:
@@ -205,6 +215,7 @@ def latest_submitted_job(training_data: str | Path) -> SubmittedJob | None:
             message=record.message,
             error=record.error,
             handoff_path=record.handoff_path,
+            candidate=dict(record.candidate),
         )
     return None
 
@@ -235,6 +246,7 @@ _T: dict[str, dict[str, str]] = {
         "brightness_failed": "無法把拍照時的目標亮度寫入產品設定：{error}。第一次開線時請在光源校正把目標亮度設為 {target}。",
         "images_none": "尚未加入圖片",
         "images_count": "已加入 {count} 張",
+        "images_hint": "圖片最好來自不同的板子；同一片板子的很多張圖，報告的分數會比上線後實際的好。",
         "discard": "放棄這個工作",
         "step3": "③ 標註",
         "label": "開始標註",
@@ -274,6 +286,22 @@ _T: dict[str, dict[str, str]] = {
         "launch_failed": "無法開啟：{error}",
         "labelimg_failed": "LabelImg 異常結束（代碼 {code}）：{detail}",
         "discard_confirm": "刪除這個尚未送出的工作與它的圖片、標註？",
+        "approve": "同意部署（需 PIN）",
+        "decline": "不部署",
+        "open_report": "查看完整報告",
+        "report_title": "訓練報告：{scope}",
+        "close": "關閉",
+        "report_missing": "找不到完整報告。",
+        "approve_title": "同意部署新模型",
+        "approve_confirm_new": "部署 {scope} 的新模型（權重 {sha}）？\n部署後重新載入模型，就能在頂端選擇它。",
+        "approve_confirm_existing": "部署 {scope} 的新模型（權重 {sha}）？\n部署後到「模型補訓」驗收並上線；驗收前產線仍用目前的模型。",
+        "yes_approve": "同意部署",
+        "decline_title": "不部署",
+        "decline_confirm": "不部署 {scope} 這次訓練的模型？\n之後要部署，得重新送出訓練。",
+        "yes_decline": "不部署",
+        "approving": "已同意，正在啟動部署…",
+        "declined": "已選擇不部署，產線與模型都沒有改變。",
+        "decision_failed": "無法記錄決定：{error}",
     },
     "en": {
         "title": "New model",
@@ -304,6 +332,8 @@ _T: dict[str, dict[str, str]] = {
         "the first line start, set the target to {target} in light calibration.",
         "images_none": "No images yet",
         "images_count": "{count} images added",
+        "images_hint": "Images should come from different boards; many images of one board make the report's score "
+        "better than the line will see.",
         "discard": "Discard this job",
         "step3": "3. Labelling",
         "label": "Start labelling",
@@ -343,6 +373,25 @@ _T: dict[str, dict[str, str]] = {
         "launch_failed": "Could not open: {error}",
         "labelimg_failed": "LabelImg ended abnormally (code {code}): {detail}",
         "discard_confirm": "Delete this unsubmitted job and its images and labels?",
+        "approve": "Approve deployment (PIN)",
+        "decline": "Do not deploy",
+        "open_report": "Full report",
+        "report_title": "Training report: {scope}",
+        "close": "Close",
+        "report_missing": "The full report was not found.",
+        "approve_title": "Approve the new model",
+        "approve_confirm_new": "Deploy the new model for {scope} (weights {sha})?\nAfter it deploys, reload models to "
+        "select it in the top bar.",
+        "approve_confirm_existing": "Deploy the new model for {scope} (weights {sha})?\nThen accept it and go live from "
+        "Retraining; until then the line keeps the current model.",
+        "yes_approve": "Approve deployment",
+        "decline_title": "Do not deploy",
+        "decline_confirm": "Do not deploy the model this training produced for {scope}?\nTo deploy later, submit the "
+        "training again.",
+        "yes_decline": "Do not deploy",
+        "approving": "Approved; starting the deployment...",
+        "declined": "Not deployed; the line and its models are unchanged.",
+        "decision_failed": "Could not record the decision: {error}",
     },
 }
 
@@ -352,6 +401,8 @@ _STATE_TEXT = {
         "preparing_dataset": "準備資料",
         "training": "訓練中",
         "evaluating": "評估中",
+        "awaiting_approval": "等待同意部署",
+        "declined": "不部署",
         "deploying": "部署中",
         "deployed": "已部署",
         "failed": "失敗",
@@ -421,6 +472,7 @@ class NewModelPage(QWidget):
         self.classes_edit.setPlaceholderText(text("classes_placeholder"))
         self.discard_button.setText(text("discard"))
         self.capture_button.setText(text("capture"))
+        self.images_hint.setText(text("images_hint"))
         self.label_button.setText(text("label"))
         self.recount_button.setText(text("recount"))
         self.label_hint.setText(text("label_hint"))
@@ -431,6 +483,9 @@ class NewModelPage(QWidget):
         self.go_retraining_button.setText(text("go_retraining"))
         self.reload_button.setText(text("reload"))
         self.retry_button.setText(text("retry"))
+        self.approve_button.setText(text("approve"))
+        self.decline_button.setText(text("decline"))
+        self.report_button.setText(text("open_report"))
         self._render()
 
     def refresh(self) -> None:
@@ -601,6 +656,10 @@ class NewModelPage(QWidget):
         row.addWidget(self.capture_button)
         row.addStretch(1)
         layout.addLayout(row)
+        # The split keeps each image's augmentations together but cannot tell two
+        # images of one board apart, so where the images come from is said here.
+        self.images_hint = self._muted(card)
+        layout.addWidget(self.images_hint)
         self.discard_button = QPushButton(card)
         self.discard_button.setObjectName("statusBarLink")
         self.discard_button.clicked.connect(self._discard)
@@ -690,6 +749,19 @@ class NewModelPage(QWidget):
         self.retry_button.setObjectName("primaryAction")
         self.retry_button.clicked.connect(self._retry)
         actions.addWidget(self.retry_button)
+        # A candidate awaiting approval: deploy it, refuse it, or read the report first.
+        self.approve_button = QPushButton(card)
+        self.approve_button.setObjectName("primaryAction")
+        self.approve_button.clicked.connect(self._approve_deploy)
+        actions.addWidget(self.approve_button)
+        self.decline_button = QPushButton(card)
+        self.decline_button.setObjectName("secondaryAction")
+        self.decline_button.clicked.connect(self._decline_deploy)
+        actions.addWidget(self.decline_button)
+        self.report_button = QPushButton(card)
+        self.report_button.setObjectName("secondaryAction")
+        self.report_button.clicked.connect(self._open_report)
+        actions.addWidget(self.report_button)
         actions.addStretch(1)
         layout.addLayout(actions)
         card.hide()
@@ -950,6 +1022,62 @@ class NewModelPage(QWidget):
         self._feedback("", "")
         self._refresh_submitted()
 
+    def _approve_deploy(self) -> None:
+        """Record the approval of the evaluated weights, then start the deploy.
+
+        The approval names the weights' sha256; the training side deploys only
+        those and refuses if they changed (Yolo11_auto_train operator_approval).
+        """
+        submitted = self._submitted
+        if submitted is None or not submitted.awaiting_approval or not self._writable():
+            return
+        scope = scope_display_text(submitted.job.product, submitted.job.area)
+        key = "approve_confirm_existing" if submitted.job.existing_product else "approve_confirm_new"
+        question = self._text(key).format(scope=scope, sha=candidate_sha(submitted.candidate))
+        if not self._confirm(self._text("approve_title"), question, self._text("yes_approve")):
+            return
+        try:
+            request_deploy_decision(submitted.handoff_path.with_name("status.json"), job_id=submitted.job.job_id, approve=True)
+            self._start_worker(submitted.handoff_path)
+        except (RuntimeError, OSError) as exc:  # OperatorJobControlError, TrainingLaunchError
+            # A launch that fails leaves the approval pending; pressing again reuses it.
+            self._feedback(self._text("decision_failed").format(error=exc), "ng")
+            return
+        self._retry_pending = (submitted.job.job_id, time.monotonic())
+        self._feedback("", "")
+        self._refresh_submitted()
+
+    def _decline_deploy(self) -> None:
+        """不部署: recorded on the job; nothing is started and nothing changes."""
+        submitted = self._submitted
+        if submitted is None or not submitted.awaiting_approval or not self._writable():
+            return
+        scope = scope_display_text(submitted.job.product, submitted.job.area)
+        if not self._confirm(
+            self._text("decline_title"), self._text("decline_confirm").format(scope=scope), self._text("yes_decline")
+        ):
+            return
+        try:
+            request_deploy_decision(submitted.handoff_path.with_name("status.json"), job_id=submitted.job.job_id, approve=False)
+        except OperatorJobControlError as exc:
+            self._feedback(self._text("decision_failed").format(error=exc), "ng")
+            return
+        self._feedback("", "")
+        self._refresh_submitted()
+
+    def _open_report(self) -> None:
+        submitted = self._submitted
+        report = candidate_report(submitted.candidate) if submitted is not None else None
+        if report is None:
+            self._feedback(self._text("report_missing"), "warn")
+            return
+        from app.gui.report_viewer_dialog import ReportViewerDialog
+
+        scope = scope_display_text(submitted.job.product, submitted.job.area)
+        ReportViewerDialog(
+            report, title=self._text("report_title").format(scope=scope), close_text=self._text("close"), parent=self
+        ).exec_()
+
     def _start_worker(self, handoff: Path) -> None:
         """Launch training for ``handoff`` and keep its output beside the job.
 
@@ -1034,17 +1162,28 @@ class NewModelPage(QWidget):
         return self._text("eta_minutes").format(minutes=max(1, round(remaining / 60)))
 
     def _with_pending_retry(self, submitted: SubmittedJob | None) -> SubmittedJob | None:
-        """Until a retried worker writes its first status, it is restarting, not failed."""
+        """Until a restarted worker writes its first status, show it starting.
+
+        A retried job still reads as failed, and an approved one as awaiting
+        approval, until the new worker's first write (the launcher's runtime
+        check alone takes ~10 s).
+        """
         pending = self._retry_pending
         if submitted is None or pending is None or submitted.job.job_id != pending[0]:
             return submitted
-        if submitted.state not in _RETRYABLE_STATES or time.monotonic() - pending[1] > _RETRY_GRACE_S:
+        waiting = submitted.state in _RETRYABLE_STATES or submitted.awaiting_approval
+        if not waiting or time.monotonic() - pending[1] > _RETRY_GRACE_S:
             self._retry_pending = None
             return submitted
+        if submitted.awaiting_approval:
+            return replace(submitted, state="deploying", message=self._text("approving"), error="")
         return replace(submitted, state="queued", progress=0, message=self._text("restarting"), error="")
 
     def _sync_status_timer(self) -> None:
-        active = self._submitted is not None and not self._submitted.finished
+        # Awaiting approval, nothing runs until the engineer acts on this page.
+        active = (
+            self._submitted is not None and not self._submitted.finished and not self._submitted.awaiting_approval
+        )
         if active and self.isVisible():
             self._status_timer.start()
         else:
@@ -1200,9 +1339,15 @@ class NewModelPage(QWidget):
 
     def _render_submitted(self) -> None:
         submitted = self._submitted
-        self.go_retraining_button.hide()
-        self.reload_button.hide()
-        self.retry_button.hide()
+        for button in (
+            self.go_retraining_button,
+            self.reload_button,
+            self.retry_button,
+            self.approve_button,
+            self.decline_button,
+            self.report_button,
+        ):
+            button.hide()
         if submitted is None:
             self.job_card.hide()
             return
@@ -1210,32 +1355,13 @@ class NewModelPage(QWidget):
         scope = scope_display_text(job.product, job.area)
         state = _STATE_TEXT.get(self._language, {}).get(submitted.state, submitted.state)
         text = self._text("submitted").format(scope=scope, state=state)
-        if not submitted.finished:
+        # Awaiting approval nothing is running, so no progress is shown.
+        running = not submitted.finished and not submitted.awaiting_approval
+        if running:
             text += self._text("progress").format(progress=submitted.progress)
-        tone_name = "info"
-        if submitted.state == "deployed":
-            existing = job.existing_product
-            reloaded = not existing and self._reloaded_job_id == job.job_id
-            if reloaded:
-                text += "\n" + self._text("reloaded_new").format(scope=scope)
-            else:
-                text += "\n" + self._text("deployed_existing" if existing else "deployed_new")
-            written = self._brightness_applied.get(job.job_id)
-            if written is not None:
-                text += "\n" + self._text("brightness_written").format(target=f"{written:g}")
-            tone_name = "ok"
-            self.go_retraining_button.setVisible(existing)
-            self.reload_button.setVisible(not existing and not reloaded)
-        elif submitted.finished:
-            reason = submitted.error or submitted.message
-            text += "\n" + self._text("failed").format(reason=reason)
-            tone_name = "ng"
-            if submitted.retryable:
-                log_path = submitted.handoff_path.parent / "worker.log"
-                text += "\n" + self._text("retry_hint").format(path=log_path)
-                self.retry_button.show()
-        elif submitted.message:
-            text += "\n" + submitted.message + self._remaining_text(submitted)
+        detail, tone_name = self._submitted_detail(submitted, scope)
+        if detail:
+            text += "\n" + detail
         palette = theme.tone(tone_name)
         self.job_card.setStyleSheet(
             f"QFrame#newModelJobCard {{background:{palette.soft};border:1px solid {palette.border};"
@@ -1245,6 +1371,41 @@ class NewModelPage(QWidget):
         self.status_label.setStyleSheet(f"color:{palette.on_soft};")
         self.status_label.setText(text)
         self.job_progress.setValue(submitted.progress)
-        self.job_progress.setVisible(not submitted.finished)
+        self.job_progress.setVisible(running)
         self.status_label.show()
         self.job_card.show()
+
+    def _submitted_detail(self, submitted: SubmittedJob, scope: str) -> tuple[str, str]:
+        """The state's own lines and tone; shows the buttons that state offers."""
+        job = submitted.job
+        if submitted.state == "deployed":
+            existing = job.existing_product
+            reloaded = not existing and self._reloaded_job_id == job.job_id
+            lines = [
+                self._text("reloaded_new").format(scope=scope)
+                if reloaded
+                else self._text("deployed_existing" if existing else "deployed_new")
+            ]
+            written = self._brightness_applied.get(job.job_id)
+            if written is not None:
+                lines.append(self._text("brightness_written").format(target=f"{written:g}"))
+            self.go_retraining_button.setVisible(existing)
+            self.reload_button.setVisible(not existing and not reloaded)
+            return "\n".join(lines), "ok"
+        if submitted.awaiting_approval:
+            self.approve_button.show()
+            self.decline_button.show()
+            self.report_button.setVisible(candidate_report(submitted.candidate) is not None)
+            return "\n".join(approval_summary_lines(submitted.candidate, self._language)), "warn"
+        if submitted.state == "declined":
+            return self._text("declined"), "neutral"
+        if submitted.finished:
+            lines = [self._text("failed").format(reason=submitted.error or submitted.message)]
+            if submitted.retryable:
+                log_path = submitted.handoff_path.parent / "worker.log"
+                lines.append(self._text("retry_hint").format(path=log_path))
+                self.retry_button.show()
+            return "\n".join(lines), "ng"
+        if submitted.message:
+            return submitted.message + self._remaining_text(submitted), "info"
+        return "", "info"

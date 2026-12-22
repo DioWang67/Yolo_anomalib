@@ -170,6 +170,22 @@ def test_a_reopened_draft_shows_its_own_product_and_how_to_change_it(page, sourc
     assert "test1" in again.classes_note.text() and "放棄這個工作" in again.classes_note.text()
 
 
+def test_step_two_says_images_should_come_from_different_boards(page, tmp_path):
+    """Picked images can be many frames of one board just as camera photos can;
+    the split cannot tell, so the page says it before any image is added."""
+    assert "不同的板子" in page.images_hint.text()
+    assert "分數會比上線後實際的好" in page.images_hint.text()
+    assert page.images_hint.isVisibleTo(page)
+
+    page.add_picked_images(_pictures(tmp_path, 2))  # the draft is now locked
+
+    assert page.images_hint.isVisibleTo(page)
+
+    page.set_language("en")
+
+    assert "different boards" in page.images_hint.text()
+
+
 # -- step 2 with the station camera (用相機拍) -------------------------------------------
 
 
@@ -492,6 +508,115 @@ def test_a_failed_job_shows_why(page, tmp_path, monkeypatch):
     _finish(page, job, state="failed", error="gate failed: recall 0.71 < 0.90")
 
     assert "recall 0.71" in page.status_label.text()
+
+
+# -- approval before deployment -------------------------------------------------------------
+
+CANDIDATE_SHA = "0123456789abcdef" * 4
+
+
+def _awaiting_approval(page, job, tmp_path, *, report: bool = True):
+    report_path = tmp_path / "report" / "report.md"
+    if report:
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text("# YOLO Report: train\n\n## 部署判斷\n\n- 結果：**可以部署**\n", encoding="utf-8")
+    candidate = {
+        "weights": str(tmp_path / "runs" / "train" / "weights" / "best.pt"),
+        "weights_sha256": CANDIDATE_SHA,
+        "report": str(report_path) if report else "",
+        "evaluation": {
+            "passed": True,
+            "metrics": {"precision": 0.97, "recall": 0.95, "map50": 0.98, "map50_95": 0.71},
+            "thresholds": {"precision": 0.8, "recall": 0.9},
+            "per_class": {"Red": {"precision": 1.0, "recall": 0.92}, "Blue": {"precision": 0.95, "recall": 1.0}},
+            "split": "test",
+            "conf": 0.4,
+        },
+    }
+    _finish(page, job, state="awaiting_approval", progress=90, message="評估通過，等待同意部署", candidate=candidate)
+
+
+def test_a_passed_evaluation_waits_for_approval_and_says_why(page, sources, tmp_path, monkeypatch):
+    """Nothing deploys until an engineer approves (Yolo11_auto_train 0.7.0)."""
+    job = _submit(page, tmp_path, monkeypatch, new_product=True)
+
+    _awaiting_approval(page, job, tmp_path)
+
+    text = page.status_label.text()
+    assert "等待同意部署" in text and "可以部署" in text
+    assert "recall 0.950（門檻 ≥ 0.900）" in text
+    assert "最弱的類別：Red" in text
+    assert "0123456789ab" in text
+    assert page.approve_button.isVisibleTo(page) and page.decline_button.isVisibleTo(page)
+    assert page.report_button.isVisibleTo(page)
+    assert not page.retry_button.isVisibleTo(page)
+    assert not page._status_timer.isActive(), "nothing runs until the engineer decides"
+    assert not page.job_progress.isVisibleTo(page) and "%" not in text.splitlines()[0]
+
+
+def test_approving_records_the_weights_and_starts_the_deploy(page, sources, tmp_path, monkeypatch):
+    job = _submit(page, tmp_path, monkeypatch, new_product=True)
+    _awaiting_approval(page, job, tmp_path)
+
+    page.approve_button.click()
+
+    control = json.loads((job.status_path.parent / "control.json").read_text(encoding="utf-8"))
+    assert control["action"] == "approve_deploy"
+    assert control["approved_weight_sha256"] == CANDIDATE_SHA
+    assert sources.launched["training"] == [job.handoff_path, job.handoff_path]
+    # Until the worker writes, the job is starting its deploy, not still awaiting.
+    assert page._submitted.state == "deploying"
+    assert "正在啟動部署" in page.status_label.text()
+    assert not page.approve_button.isVisibleTo(page)
+
+
+def test_declining_starts_nothing_and_reads_as_not_deployed(page, sources, tmp_path, monkeypatch):
+    job = _submit(page, tmp_path, monkeypatch, new_product=True)
+    _awaiting_approval(page, job, tmp_path)
+
+    page.decline_button.click()
+
+    control = json.loads((job.status_path.parent / "control.json").read_text(encoding="utf-8"))
+    assert control["action"] == "decline_deploy"
+    assert sources.launched["training"] == [job.handoff_path], "only the original training run"
+    assert page._submitted.state == "declined"
+    assert "已選擇不部署" in page.status_label.text()
+    assert not page.approve_button.isVisibleTo(page)
+
+
+def test_approval_needs_engineering_access(page, sources, tmp_path, monkeypatch):
+    job = _submit(page, tmp_path, monkeypatch, new_product=True)
+    _awaiting_approval(page, job, tmp_path)
+    sources.is_authorized = lambda: False
+
+    page.approve_button.click()
+
+    assert not (job.status_path.parent / "control.json").exists()
+    assert sources.launched["training"] == [job.handoff_path]
+    assert "工程權限" in page.feedback_label.text()
+
+
+def test_the_full_report_opens_from_the_card(page, tmp_path, monkeypatch):
+    job = _submit(page, tmp_path, monkeypatch, new_product=True)
+    _awaiting_approval(page, job, tmp_path)
+    opened = []
+    monkeypatch.setattr(
+        "app.gui.report_viewer_dialog.ReportViewerDialog.exec_",
+        lambda dialog: opened.append(dialog.browser.toPlainText()) or 0,
+    )
+
+    page.report_button.click()
+
+    assert opened and "可以部署" in opened[0]
+
+
+def test_without_a_report_the_button_is_not_offered(page, tmp_path, monkeypatch):
+    job = _submit(page, tmp_path, monkeypatch, new_product=True)
+
+    _awaiting_approval(page, job, tmp_path, report=False)
+
+    assert not page.report_button.isVisibleTo(page)
+    assert page.approve_button.isVisibleTo(page)
 
 
 # -- shared progress views -------------------------------------------------------------------

@@ -188,8 +188,8 @@ _T: dict[str, dict[str, str]] = {
         "brightness": "亮度 {luma:.0f}・到頂畫素 {clipped:.1f}%（產線正常約 46、2%）",
         "overexposed": "過曝：{clipped:.0f}% 的畫素亮到頂，細節會消失。",
         "too_dark": "太暗：平均亮度只有 {luma:.0f}。",
-        "hint": "一片板子拍一張，換下一片再拍；同一片拍很多張，模型只會記住那幾片。"
-        "至少要 {minimum} 張標註好的照片。空白鍵也能拍。",
+        "hint": "最好每張換一片板子。板子不夠時，同一片要拿起來重新放再拍，不要原地連拍。"
+        "同一片拍太多張，報告的分數會比上線後實際的好。至少要 {minimum} 張標註好的照片；空白鍵也能拍。",
         "shoot": "拍照",
         "done": "完成",
         "count_none": "還沒拍",
@@ -219,8 +219,9 @@ _T: dict[str, dict[str, str]] = {
         "brightness": "Brightness {luma:.0f}, clipped {clipped:.1f}% (normal on the line: ~46, 2%)",
         "overexposed": "Overexposed: {clipped:.0f}% of the pixels are clipped and lose detail.",
         "too_dark": "Too dark: mean brightness {luma:.0f}.",
-        "hint": "One photo per board, then the next board; many photos of one board teach the model only that board. "
-        "At least {minimum} labelled photos are needed. Space also takes a photo.",
+        "hint": "Best: another board for every photo. Too few boards? Take the board out and put it back before the "
+        "next photo; do not shoot it again where it lies. Many photos of one board make the report's score better "
+        "than the line will see. At least {minimum} labelled photos are needed; Space also takes a photo.",
         "shoot": "Take photo",
         "done": "Done",
         "count_none": "No photos yet",
@@ -303,9 +304,11 @@ class CameraCaptureDialog(QDialog):
         self.warning_label.setWordWrap(True)
         self.warning_label.hide()
         layout.addWidget(self.warning_label)
+        # What to photograph decides whether the report can be trusted, so it is
+        # a box next to the shutter, not grey small print among the readings.
         self.hint_label = QLabel(self._text("hint").format(minimum=MIN_LABELLED_IMAGES), self)
         self.hint_label.setWordWrap(True)
-        self.hint_label.setStyleSheet(f"color:{theme.TEXT_MUTED};")
+        self._set_tone(self.hint_label, "info")
         layout.addWidget(self.hint_label)
         layout.addLayout(self._build_shutter_row())
 

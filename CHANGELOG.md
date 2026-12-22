@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- 新模型 no longer deploys on its own. Training and evaluation run as before,
+  and the full report is written; when the evaluation passes, the job stops
+  at 等待同意部署 (training side: Yolo11_auto_train 0.7.0). The page shows
+  that it can be deployed, each metric against its threshold, the weakest
+  class (lowest recall), and the evaluated weights with their sha256 prefix;
+  查看完整報告 opens the training report in the app. 同意部署 (PIN) records
+  which weights were approved in `control.json` (`approve_deploy`,
+  `approved_weight_sha256`) and starts the worker again, which deploys
+  exactly those weights without retraining; 不部署 (`decline_deploy`) changes
+  nothing and the job reads as 不部署. A failed evaluation reads as before.
+  `app/gui/new_model_page.py`, `app/gui/deploy_approval_view.py`,
+  `app/gui/report_viewer_dialog.py`, `tools/operator_job_control.py`
+  (`request_deploy_decision`), `app/gui/model_update_status_dialog.py`
+  (states `awaiting_approval`, `declined`). Retraining is unchanged.
+- The approval summary says how many original photos the verdict rests on
+  (評估用了 10 張原圖（含增強共 99 張）；原圖拍自幾片板子，系統無法確認), from
+  the candidate's `evaluated_originals` / `evaluated_images` (Yolo11_auto_train
+  0.7.0), and says 評估用的原圖數沒有記錄 when they are missing. Augmented
+  copies stay in their original's split and are not separate evidence: the
+  12-21 TrialPCB sandbox run reported test=99 from 10 photos.
+  `app/gui/deploy_approval_view.py`.
+
+### Changed
+- Where the photos come from is said before they exist. 用相機拍's hint is now
+  a blue box above the shutter instead of grey small print, and says what to
+  do with too few boards and why it matters: 最好每張換一片板子；板子不夠時，
+  同一片要拿起來重新放再拍，不要原地連拍；同一片拍太多張，報告的分數會比上線後
+  實際的好. Step 2 of 新模型 gains the same point for picked images
+  (圖片最好來自不同的板子…). The split keeps each photo's augmentations
+  together but cannot tell two photos of one board apart, so nothing else
+  can catch this. Wording only; nothing is blocked or counted.
+  `app/gui/camera_capture_dialog.py`, `app/gui/new_model_page.py`.
+
 ## [2.2.2] - 2026-12-21
 
 PATCH on 2.2.1, cut the day #102 merged. 光源校正 starts a product that has

@@ -12,7 +12,9 @@ pytest.importorskip("PyQt5", reason="PyQt5 is required for GUI tests")
 pytest.importorskip("pytestqt", reason="pytest-qt is required for GUI tests")
 pytestmark = pytest.mark.gui
 
+from app.gui import theme  # noqa: E402
 from app.gui.camera_capture_dialog import CameraCaptureDialog  # noqa: E402
+from core.services.new_model_job import MIN_LABELLED_IMAGES  # noqa: E402
 from core.services.station_capture import (  # noqa: E402
     SOURCE_STATION_DEFAULT,
     BrightnessTarget,
@@ -65,7 +67,7 @@ def _settings():
     return CaptureSettings(exposure_time=51170.0, gain=23.0, jpeg_quality=95, source=SOURCE_STATION_DEFAULT)
 
 
-def _dialog(qtbot, tmp_path, camera, *, target=None, save_frame=None, locked_reason="product"):
+def _dialog(qtbot, tmp_path, camera, *, target=None, save_frame=None, locked_reason="product", language="zh"):
     session = StationCaptureSession(camera, _settings(), sleep=lambda _s: None)
     saver = save_frame or (
         lambda frame: save_capture(
@@ -84,7 +86,7 @@ def _dialog(qtbot, tmp_path, camera, *, target=None, save_frame=None, locked_rea
         target=target or BrightnessTarget(46.0, 1.0),
         scope_text="DemoPCB · A",
         locked_reason=locked_reason,
-        language="zh",
+        language=language,
     )
     qtbot.addWidget(dialog)
     return dialog
@@ -241,3 +243,33 @@ def test_one_photo_that_cannot_be_saved_does_not_end_the_session(qtbot, tmp_path
     dialog.take_photo()
     qtbot.waitUntil(lambda: len(dialog.saved) == 1, timeout=3000)
     dialog.accept()
+
+
+# -- what to photograph ----------------------------------------------------------------
+
+
+def test_the_hint_asks_for_different_boards_and_says_why(qtbot, tmp_path):
+    """Two photos of one board can land on both sides of the train/test split,
+    and nothing downstream can tell; the report's score then runs high. The
+    window is the only place that can say so before the photos exist."""
+    dialog = _dialog(qtbot, tmp_path, FakeCamera())
+
+    text = dialog.hint_label.text()
+    assert "換一片板子" in text
+    assert "重新放" in text, "what to do when there are too few boards"
+    assert "分數會比上線後實際的好" in text, "why it matters"
+    assert str(MIN_LABELLED_IMAGES) in text
+    assert theme.tone("info").border in dialog.hint_label.styleSheet(), "a box, not grey small print"
+    assert dialog.hint_label.isVisibleTo(dialog)
+    dialog.reject()
+
+
+def test_the_english_hint_says_the_same(qtbot, tmp_path):
+    dialog = _dialog(qtbot, tmp_path, FakeCamera(), language="en")
+
+    text = dialog.hint_label.text()
+    assert "another board" in text
+    assert "put it back" in text
+    assert "score" in text
+    assert str(MIN_LABELLED_IMAGES) in text
+    dialog.reject()
