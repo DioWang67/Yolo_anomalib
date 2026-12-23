@@ -20,6 +20,7 @@ from core.services.new_model_job import (
     NEW_MODELS_DIRNAME,
     NewModelJobError,
     add_images,
+    apply_new_product_position_disabled,
     apply_station_calibration,
     class_schema_hash,
     create_new_model_job,
@@ -227,7 +228,7 @@ def test_submission_copies_only_labelled_pairs_and_writes_the_handoff(tmp_path):
     assert all(Path(row["output_label"]).is_file() for row in rows)
 
     payload = json.loads(handoff_path.read_text(encoding="utf-8"))
-    assert payload["schema_version"] == 6
+    assert payload["schema_version"] == 7
     assert payload["job_kind"] == "new_model"
     assert handoff_path == job.data_root / ".operator_handoff" / "jobs" / job.job_id / "handoff.json"
     assert payload["data_root"] == str(job.data_root)
@@ -356,3 +357,68 @@ def test_nothing_is_written_before_the_product_is_deployed(tmp_path):
     _record(job)
 
     assert apply_station_calibration(job, tmp_path / "models") is None
+
+
+# -- production rules for an existing product (schema 7) -------------------------
+
+
+def test_existing_product_new_model_handoff_carries_rules(tmp_path):
+    from _release_helpers import write_live_config
+
+    job = _job(tmp_path, count=MIN_LABELLED_IMAGES, existing_product=True)
+    _label_all(job)
+    station = _station(tmp_path)
+    write_live_config(station["inference_models_dir"], {"conf_thres": 0.33}, product="Widget", area="A")
+
+    payload = json.loads(submit_new_model_job(job, **station).read_text(encoding="utf-8"))
+
+    assert payload["schema_version"] == 7
+    (target,) = payload["targets"]
+    assert target["station_rules"]["config"] == {"conf_thres": 0.33}
+    assert target["station_rules"]["source"] == "live_config"
+
+
+def test_new_product_new_model_handoff_has_no_rules(tmp_path):
+    job = _job(tmp_path, count=MIN_LABELLED_IMAGES)
+    _label_all(job)
+
+    payload = json.loads(submit_new_model_job(job, **_station(tmp_path)).read_text(encoding="utf-8"))
+
+    (target,) = payload["targets"]
+    assert "station_rules" not in target
+
+
+# -- a new product's position check is explicitly off --------------------------------
+
+
+def test_position_is_disabled_for_a_new_product_without_camera_photos(tmp_path):
+    job = _job(tmp_path)
+    config = _deployed_config(tmp_path, job)
+
+    written = apply_new_product_position_disabled(job, tmp_path / "models")
+
+    assert written == config
+    assert yaml.safe_load(config.read_text(encoding="utf-8"))["position_config"] == {"Widget": {"A": {"enabled": False}}}
+
+
+def test_existing_position_config_is_never_overwritten(tmp_path):
+    job = _job(tmp_path)
+    text = "weights: model.onnx\nposition_config:\n  Widget:\n    A:\n      enabled: true\n"
+    config = _deployed_config(tmp_path, job, text)
+
+    assert apply_new_product_position_disabled(job, tmp_path / "models") is None
+    assert config.read_text(encoding="utf-8") == text
+
+
+def test_existing_product_gets_no_position_write(tmp_path):
+    job = _job(tmp_path, existing_product=True)
+    config = _deployed_config(tmp_path, job)
+
+    assert apply_new_product_position_disabled(job, tmp_path / "models") is None
+    assert "position_config" not in config.read_text(encoding="utf-8")
+
+
+def test_no_deployed_config_means_no_position_write(tmp_path):
+    job = _job(tmp_path)
+
+    assert apply_new_product_position_disabled(job, tmp_path / "models") is None

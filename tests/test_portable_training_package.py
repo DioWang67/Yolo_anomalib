@@ -74,7 +74,7 @@ def _write_portable_fixture(tmp_path: Path, schema_version: int) -> Path:
     return handoff
 
 
-@pytest.mark.parametrize("schema_version", (4, 5, 6))
+@pytest.mark.parametrize("schema_version", (4, 5, 6, 7))
 def test_portable_package_contains_dataset_model_contract_and_checksums(
     tmp_path,
     schema_version,
@@ -97,3 +97,17 @@ def test_portable_package_contains_dataset_model_contract_and_checksums(
             content = archive.read(relative)
             assert len(content) == contract["size"]
             assert hashlib.sha256(content).hexdigest() == contract["sha256"]
+
+
+def test_portable_package_keeps_station_rules(tmp_path):
+    handoff = _write_portable_fixture(tmp_path, 7)
+    payload = json.loads(handoff.read_text(encoding="utf-8"))
+    rules = {"source": "live_config", "sha256": "0" * 64, "config": {"conf_thres": 0.4}}
+    payload["targets"][0]["station_rules"] = rules
+    handoff.write_text(json.dumps(payload), encoding="utf-8")
+
+    report = export_portable_training_package(handoff, tmp_path / "transfer.zip")
+
+    with zipfile.ZipFile(report.package_path) as archive:
+        packed = json.loads(archive.read("payload/job/handoff.json"))
+    assert packed["targets"][0]["station_rules"] == rules

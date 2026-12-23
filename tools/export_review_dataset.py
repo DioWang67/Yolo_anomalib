@@ -28,6 +28,7 @@ from typing import Any
 from PIL import Image
 
 from core.retraining_options import RetrainingOptions
+from core.services.production_rules import resolve_production_rules
 from core.station_data import resolve_inference_path_contract
 from core.training_batch_version import validate_training_batch_version
 from tools.color_feedback import export_color_feedback
@@ -559,7 +560,7 @@ def export_operator_handoff(
         existing_handoff = _find_active_operator_job(
             output_root,
             submission_hash,
-            minimum_schema_version=6,
+            minimum_schema_version=7,
         )
         if existing_handoff is not None:
             existing_payload = _read_json_mapping(existing_handoff)
@@ -601,8 +602,19 @@ def export_operator_handoff(
         )
         handoff_path = job_dir / "handoff.json"
         status_path = job_dir / "status.json"
+        # A retrain keeps the inspection rules the line runs and replaces only
+        # the detector; the training side builds the deployed config on these.
+        target_rules = {
+            (product, area): resolve_production_rules(
+                models_dir=resolved_inference_models_dir,
+                station_data_dir=resolved_inference_station_data_dir,
+                product=product,
+                area=area,
+            )
+            for product, area in targets
+        }
         handoff_payload = {
-            "schema_version": 6,
+            "schema_version": 7,
             "job_id": job_id,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "submission_hash": submission_hash,
@@ -652,6 +664,7 @@ def export_operator_handoff(
                         and _state_key(payload)[:2] == (product, area)
                     ),
                     **target_contracts.get((product, area), {}),
+                    **_station_rules_field(target_rules[(product, area)]),
                 }
                 for product, area in targets
             ],
@@ -1429,6 +1442,11 @@ def _source_images(row: dict[str, str], source_kind: str) -> list[str]:
         if annotated:
             values.append(annotated)
     return values
+
+
+def _station_rules_field(rules: Any) -> dict[str, Any]:
+    """``{"station_rules": ...}`` for a deployed product, nothing for a new one."""
+    return {"station_rules": rules.to_handoff()} if rules is not None else {}
 
 
 def _sha256_file(path: Path) -> str:

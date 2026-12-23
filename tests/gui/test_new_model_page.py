@@ -737,3 +737,32 @@ def test_no_estimate_before_two_epochs_are_seen(page, tmp_path, monkeypatch):
     _finish(page, job, state="training", progress=45, message="模型訓練中：Epoch 3/20")
 
     assert page._remaining_text(page._submitted) == ""
+
+
+def _deployed_new_product(page, sources, tmp_path, monkeypatch):
+    """A new product made from picked images only (no camera), submitted, with the config deployment leaves."""
+    job = _submit(page, tmp_path, monkeypatch, new_product=True)
+    config = sources.models_dir / "Widget" / "A" / "yolo" / "config.yaml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("weights: model.onnx\n", encoding="utf-8")
+    return job, config
+
+
+def test_a_deployed_new_product_gets_position_disabled(page, sources, tmp_path, monkeypatch):
+    job, config = _deployed_new_product(page, sources, tmp_path, monkeypatch)
+
+    _finish(page, job, state="deployed", progress=100)
+
+    assert yaml.safe_load(config.read_text(encoding="utf-8"))["position_config"] == {"Widget": {"A": {"enabled": False}}}
+
+
+def test_position_write_waits_for_an_engineering_session(page, sources, tmp_path, monkeypatch):
+    job, config = _deployed_new_product(page, sources, tmp_path, monkeypatch)
+    sources.is_authorized = lambda: False
+
+    _finish(page, job, state="deployed", progress=100)
+    assert "position_config" not in config.read_text(encoding="utf-8")
+
+    sources.is_authorized = lambda: True
+    page.refresh()
+    assert yaml.safe_load(config.read_text(encoding="utf-8"))["position_config"]["Widget"]["A"]["enabled"] is False
