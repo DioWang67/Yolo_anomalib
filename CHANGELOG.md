@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Dependency pins move to fix the open Dependabot alerts (a2038bd):
+  - Pillow 12.3.0 → 13.0.0, in `pyproject.toml` and `requirements.txt`. This
+    clears the critical and high advisories.
+  - filelock 3.32.7 → 4.7.0.
+  - fsspec 2025.12.0 → 2026.9.0.
+  - aiohttp 3.14.3 → 3.14.5, together with yarl 1.22.0 → 1.25.1. aiohttp 3.14.4
+    and later need yarl ≥ 1.25.1; Dependabot's #62 bumped aiohttp alone and could
+    not install.
+
+  The lockfile was recompiled on Windows with pip-tools 7.6.2, with `-P` for
+  these five only; no other pin moved. certifi 2026.1.4 → 2026.10.18 came in
+  #74. PIL is used only by `tools/dataset_preparation.py` and
+  `tools/export_review_dataset.py`; the inspection path reads frames with OpenCV.
+- **Verified in an overlay of the station env `yolo_infer_py311`.** Only these
+  five packages were replaced (py3.11.17, torch 2.13.0+cpu), and `pip check` is
+  clean. Results match the unmodified env:
+  - Non-GUI tests: 2664 passed, 10 skipped.
+  - GUI tests: 261 passed.
+  - Cable1/A acceptance replay (snapshot `20260813T164945+0800-baseline-v1.0.6`,
+    v1.0.6 ONNX, 250 samples): identical sample by sample, with 0 differences in
+    verdict, reasons, colour status or colour details. Both envs score tp 77,
+    fp 51, fn 0, tn 122.
+- The running station is unchanged. It takes these fixes when
+  `yolo_infer_py311` is rebuilt from the lockfile.
+
+### Changed
+- Dependabot: ruff and mypy join the ignore list. The lint ratchet baseline is
+  counted with ruff 0.14.10 and refuses any other version; #99 moved ruff to
+  0.17.8, and the quality job stopped before any test ran. The Python group now
+  takes minor and patch updates only, so a major arrives as its own PR.
+- Closed #67 (superseded) and #99. Merged #66 (actions/setup-python 7.1.0) and
+  #74.
+
 ### Documentation
 - Records Yolo11_auto_train's fix of the retrain order (training #59, 0.7.1 on
   merge). A 模型補訓 job now deploys last, after the smoke inference, QC summary
