@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+- `docs/operations/PRODUCTION_GO_LIVE_CHECKLIST.md`: new part one, the go-live
+  order once the station environment (camera, lighting, fixture, product list)
+  is final. Thirteen steps in dependency order (steps 0–12): freeze and record
+  the environment, including the camera settings the code never sets (white
+  balance, Gamma, GainAuto); camera checks; target brightness per product on the
+  Golden Sample; auto-trigger calibration; capture the acceptance set; replay it
+  before deciding to retrain; rebuild colour baselines; position; combination
+  acceptance and a TESTED release activated as 完整上線; Golden Sample and
+  color_preflight references after activation; archive pre-go-live data; a
+  one-shift dry run where every FAIL is explained; rollback drill and sign-off.
+  Each step names its tool, what to record and its pass condition. A redo table
+  maps each later change (lighting, fixture, model, packages) to the step to
+  restart from, and two known limits are stated: a retrain's rules are fixed at
+  submission, and model-level save switches and `fail_on_unexpected` do not take
+  effect (GAP-07). The 2026-05 PCBA pilot content becomes part two, unchanged
+  except that the two GAP-07 items now say so. Docs only.
+- `docs/manuals/ENGINEERING_MANUAL.md`: two sections were numbered 7.4; "a
+  retrain replaces the model, the rules stay" is now §7.5 (and the §9 message
+  that points to it). §16 points to the new go-live order.
+
 ## [2.4.0] - 2026-12-23
 
 MINOR on 2.3.0, cut the day #113 merged; it also carries the 12-23 dependency
