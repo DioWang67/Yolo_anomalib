@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+A retrain now replaces the detector and keeps the inspection rules the line
+runs, so products other than Cable1 (products made with 新模型) can be retrained
+(GAP-20, GAP-21). The operator handoff moves to schema 7; it needs
+Yolo11_auto_train 0.8.0 and both sides must be updated together: either side
+alone refuses the other's jobs.
+
+### Added
+- `core/services/production_rules.py`: `resolve_production_rules` returns the
+  rules the line runs for a product/area — the active inspection release's
+  YOLO config snapshot with the station-local fields restored from the live
+  `config.yaml` (the composition `ModelManager` does), or the live
+  `config.yaml` when no release is active — fingerprinted by `rules_sha256`
+  (sha256 of key-sorted JSON; both repos test the same fixed vector). A
+  release that fails its own verification raises; there is no fallback. The
+  rules pass through JSON before they are fingerprinted, so an integer key
+  hashes the same on both sides; a config that is not valid YAML or holds a
+  value JSON cannot carry (an unquoted date) raises ValueError, which the
+  review dialog already reports instead of closing the app.
+- Operator handoff schema 7: `tools/export_review_dataset.py`, and
+  `submit_new_model_job` for an existing product, put
+  `station_rules = {source, sha256, config}` on every target the station
+  already runs. Portable packages accept schema 7 and carry it unchanged.
+- After a new product's approved deploy, the 新模型 page writes
+  `position_config: {<product>: {<area>: {enabled: false}}}` into its config,
+  at the same moment as the capture brightness, for every new product
+  (camera or picked images), once, in an engineering session; an existing
+  position setting is never overwritten, and a failure is shown on the page.
+  Without it the product's first retrain was refused (GAP-20).
+- Verification: tests written first and seen to fail; inference non-GUI 2686 passed, 7
+  skipped (after the final-review fixes), GUI 263 passed; ruff (CI selection) and lint ratchet (468) clean.
+  Sandbox runs with the real launcher: S1 — a new product RulesDemo/A made
+  from station PCBA1/B photos, approved and deployed 1.0.0, position written
+  off, then retrained on a schema-7 handoff (rules from `live_config`) with no
+  sandbox class-list edit, the pipeline YAML edited mid-run: deployed 1.0.1,
+  Gate 5 passed, only `weights` changed. S2 — Cable1/A under release
+  inspection-v1.0.10: rules from the release (cross-class `suppress`); the
+  retrain reached deploy and Gate 5 replayed on those rules (every rule equal
+  to production), then refused 1 OK sample the new model called
+  COLOR_MISMATCH (fp 1, regression 1): station config and colour baseline
+  unchanged. A successful Cable1 publish was not reached.
+
 ### Security
 - Dependency pins move to fix the open Dependabot alerts (a2038bd):
   - Pillow 12.3.0 → 13.0.0, in `pyproject.toml` and `requirements.txt`. This
@@ -42,6 +83,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   #74.
 
 ### Documentation
+- Engineering manual §5.3 (a new product's position check is written off; no
+  new classes), new §7.4 (a retrain keeps the line's rules) and a §9 message
+  row (`站上已有這個產品的設定，但這份補訓沒有帶產線規則`); module architecture
+  (EN, ZH_TW) lists `production_rules`.
 - Records Yolo11_auto_train's fix of the retrain order (training #59, 0.7.1 on
   merge). A 模型補訓 job now deploys last, after the smoke inference, QC summary
   and report, so a failure before it leaves the station untouched. The job's

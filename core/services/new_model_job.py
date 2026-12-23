@@ -35,7 +35,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from core.services.model_config_editor import load_model_config, save_calibration_settings
+from core.services.model_config_editor import load_model_config, save_calibration_settings, update_model_config
+from core.services.production_rules import resolve_production_rules
 
 JOB_KIND_NEW_MODEL = "new_model"
 NEW_MODELS_DIRNAME = "new_models"
@@ -442,8 +443,20 @@ def submit_new_model_job(
 
     created_at = datetime.now(timezone.utc).isoformat()
     sample_ids = [row["sample_id"] for row in rows]
+    # A new model for a product the line already runs replaces its detector
+    # only; the training side keeps these rules (a new product has none yet).
+    rules = (
+        resolve_production_rules(
+            models_dir=Path(inference_models_dir),
+            station_data_dir=Path(inference_station_data_dir),
+            product=job.product,
+            area=job.area,
+        )
+        if job.existing_product
+        else None
+    )
     payload = {
-        "schema_version": 6,
+        "schema_version": 7,
         "job_kind": JOB_KIND_NEW_MODEL,
         "job_id": job.job_id,
         "created_at": created_at,
@@ -476,6 +489,7 @@ def submit_new_model_job(
                 "class_names": list(job.class_names),
                 "class_schema_hash": schema_hash,
                 "class_contract_required": True,
+                **({"station_rules": rules.to_handoff()} if rules is not None else {}),
             }
         ],
     }
@@ -579,6 +593,32 @@ def apply_station_calibration(job: NewModelJob, models_dir: str | Path) -> Path 
         target_luma=calibration["target_luma"],
         tolerance=calibration["tolerance"],
     )
+    return config_path
+
+
+def apply_new_product_position_disabled(job: NewModelJob, models_dir: str | Path) -> Path | None:
+    """Record that a newly deployed product's position check is off.
+
+    Its first deployment carries no ``position_config``, and a retrain in the
+    default YOLO-only mode needs the station's position check explicitly
+    disabled, so without this the product's first retrain is refused before
+    training. Only a new product, and only into a config that has no position
+    setting for its area: one that is there was set by a person or a position
+    calibration and is never overwritten.
+
+    Returns:
+        The config written, or ``None`` when there was nothing to do.
+    """
+    if job.existing_product:
+        return None
+    config_path = Path(models_dir) / job.product / job.area / "yolo" / "config.yaml"
+    if not config_path.is_file():
+        return None
+    position = load_model_config(config_path).get("position_config")
+    product_scope = position.get(job.product) if isinstance(position, dict) else None
+    if isinstance(product_scope, dict) and job.area in product_scope:
+        return None
+    update_model_config(config_path, {"position_check_enabled": False}, product=job.product, area=job.area)
     return config_path
 
 

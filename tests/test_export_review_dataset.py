@@ -51,7 +51,7 @@ def test_operator_handoff_explicit_workspace_paths_skip_discovery(
     )
     payload = json.loads(report.handoff_path.read_text(encoding="utf-8"))
 
-    assert payload["schema_version"] == 6
+    assert payload["schema_version"] == 7
     assert payload["inference_models_dir"] == str(models_dir.resolve())
     assert payload["inference_station_data_dir"] == str(station_data_dir.resolve())
     assert payload["inference_project_root"] == str(
@@ -839,7 +839,7 @@ def test_operator_handoff_exports_verified_boxes_and_routes_missed_cases(tmp_pat
         str(original_wrong_box),
     }
     handoff = json.loads(report.handoff_path.read_text(encoding="utf-8"))
-    assert handoff["schema_version"] == 6
+    assert handoff["schema_version"] == 7
     assert Path(handoff["inference_models_dir"]).is_absolute()
     assert Path(handoff["inference_station_data_dir"]).is_absolute()
     assert Path(handoff["inference_project_root"]).is_absolute()
@@ -1393,3 +1393,88 @@ def test_operator_handoff_uses_precreated_batch_workspace_folder(tmp_path):
     assert report.job_id == "Cable1_A_v0.0.1"
     assert report.handoff_path.parent == workspace.root
     assert (workspace.root / "status.json").is_file()
+
+
+# -- production rules in the handoff (schema 7) ----------------------------------
+
+_RELEASE_RULES = {
+    "conf_thres": 0.4,
+    "steps": {"cross_class_duplicate_filter": {"enabled": True, "mode": "suppress"}},
+}
+_LIVE_RULES = {
+    "conf_thres": 0.4,
+    "steps": {"cross_class_duplicate_filter": {"enabled": True, "mode": "report_only"}},
+}
+
+
+def _cable1_review_manifest(tmp_path: Path) -> Path:
+    original = tmp_path / "original.jpg"
+    processed = tmp_path / "processed.jpg"
+    _save_test_image(original, color=(10, 20, 30))
+    _save_test_image(processed, color=(10, 20, 30))
+    manifest = tmp_path / "rules_review.csv"
+    fields = {
+        "product": "Cable1",
+        "area": "A",
+        "status": "FAIL",
+        "decision_reasons": "POSITION_SHIFT",
+        "config_snapshot_path": "position.json",
+        "original_path": str(original),
+        "preprocessed_path": str(processed),
+        "detections_json": json.dumps(
+            [{"class_id": 0, "confidence": 0.95, "bbox": [10, 20, 30, 60], "image_width": 100, "image_height": 100}]
+        ),
+        "class_names_json": json.dumps(["Black"]),
+        "class_map_json": '{"0":"Black"}',
+        "review_selected": "1",
+        "review_outcome": "pass",
+        "review_label": "position_false_reject",
+        "training_selected": "1",
+        "product_verdict": "ok",
+        "detection_verdict": "correct",
+        "color_verdict": "not_applicable",
+        "action_route": "position",
+    }
+    with manifest.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerow(fields)
+    return manifest
+
+
+def _station_dirs(tmp_path: Path) -> dict[str, Path]:
+    dirs = {
+        "inference_models_dir": tmp_path / "models",
+        "inference_station_data_dir": tmp_path / "station_data",
+        "inference_project_root": tmp_path / "inference",
+    }
+    for path in dirs.values():
+        path.mkdir(exist_ok=True)
+    return dirs
+
+
+def test_operator_handoff_carries_release_rules(tmp_path: Path) -> None:
+    from _release_helpers import activate_cable1_release, write_live_config
+
+    dirs = _station_dirs(tmp_path)
+    write_live_config(dirs["inference_models_dir"], _LIVE_RULES)
+    activate_cable1_release(tmp_path, dirs["inference_station_data_dir"], _RELEASE_RULES)
+
+    report = export_operator_handoff(_cable1_review_manifest(tmp_path), tmp_path / "training-data", **dirs)
+
+    payload = json.loads(report.handoff_path.read_text(encoding="utf-8"))
+    assert payload["schema_version"] == 7
+    (target,) = payload["targets"]
+    rules = target["station_rules"]
+    assert rules["config"]["steps"]["cross_class_duplicate_filter"]["mode"] == "suppress"
+    assert rules["source"].startswith("release:inspection-v1.0.10/")
+
+
+def test_new_product_target_has_no_rules(tmp_path: Path) -> None:
+    dirs = _station_dirs(tmp_path)
+
+    report = export_operator_handoff(_cable1_review_manifest(tmp_path), tmp_path / "training-data", **dirs)
+
+    payload = json.loads(report.handoff_path.read_text(encoding="utf-8"))
+    (target,) = payload["targets"]
+    assert "station_rules" not in target

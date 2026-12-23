@@ -60,6 +60,7 @@ from core.services.new_model_job import (
     NewModelJob,
     NewModelJobError,
     add_images,
+    apply_new_product_position_disabled,
     apply_station_calibration,
     create_new_model_job,
     discard_draft,
@@ -244,6 +245,7 @@ _T: dict[str, dict[str, str]] = {
         "capture_failed": "無法用相機拍照：{error}",
         "brightness_written": "已把拍照時的目標亮度 {target} 寫入這個產品的設定；第一次開線會直接調到這個亮度。",
         "brightness_failed": "無法把拍照時的目標亮度寫入產品設定：{error}。第一次開線時請在光源校正把目標亮度設為 {target}。",
+        "position_failed": "無法在產品設定寫入「位置檢測關閉」：{error}。這個產品補訓前，請先在工程頁關閉位置檢測。",
         "images_none": "尚未加入圖片",
         "images_count": "已加入 {count} 張",
         "images_hint": "圖片最好來自不同的板子；同一片板子的很多張圖，報告的分數會比上線後實際的好。",
@@ -330,6 +332,8 @@ _T: dict[str, dict[str, str]] = {
         "first line start calibrates to it.",
         "brightness_failed": "Could not write the photos' target brightness into the product's settings: {error}. At "
         "the first line start, set the target to {target} in light calibration.",
+        "position_failed": "Could not record that this product's position check is off: {error}. Before its first "
+        "retrain, turn the position check off on the engineering page.",
         "images_none": "No images yet",
         "images_count": "{count} images added",
         "images_hint": "Images should come from different boards; many images of one board make the report's score "
@@ -440,6 +444,7 @@ class NewModelPage(QWidget):
         #: job_id -> target written into the deployed product's config, or
         #: ``None`` when its config already had one (nothing written).
         self._brightness_applied: dict[str, float | None] = {}
+        self._position_applied: set[str] = set()
         #: job_id -> (first epoch seen, when); the pace estimate starts there.
         self._epoch_marks: dict[str, tuple[int, float]] = {}
         self._status_timer = QTimer(self)
@@ -516,7 +521,7 @@ class NewModelPage(QWidget):
             self.new_radio.setChecked(True)
         self._recount()
         self._load_existing_classes()
-        self._apply_capture_brightness()
+        self._apply_new_product_station_settings()
         self._render()
         self._sync_status_timer()
 
@@ -899,18 +904,35 @@ class NewModelPage(QWidget):
             self.existing_radio.isChecked(),
         )
 
-    def _apply_capture_brightness(self) -> None:
-        """A deployed new product gets the brightness its photos were taken at.
+    def _apply_new_product_station_settings(self) -> None:
+        """A deployed new product gets its station settings, once, in an engineering session.
 
-        Written once per job, into a config without a target, and only in an
-        engineering session; see ``apply_station_calibration``.
+        The brightness its photos were taken at (camera photos only; see
+        ``apply_station_calibration``) and an explicit "position check off"
+        (every new product; see ``apply_new_product_position_disabled``).
         """
         submitted = self._submitted
         sources = self._sources
         if submitted is None or sources is None or submitted.state != "deployed":
             return
         job = submitted.job
-        if job.existing_product or job.job_id in self._brightness_applied or not sources.is_authorized():
+        if job.existing_product or not sources.is_authorized():
+            return
+        self._apply_capture_brightness(job, sources)
+        self._apply_position_disabled(job, sources)
+
+    def _apply_position_disabled(self, job: NewModelJob, sources: Any) -> None:
+        if job.job_id in self._position_applied:
+            return
+        try:
+            apply_new_product_position_disabled(job, sources.models_dir)
+        except (ModelConfigEditError, OSError, ValueError) as exc:
+            self._feedback(self._text("position_failed").format(error=exc), "ng")
+            return
+        self._position_applied.add(job.job_id)
+
+    def _apply_capture_brightness(self, job: NewModelJob, sources: Any) -> None:
+        if job.job_id in self._brightness_applied:
             return
         calibration = station_calibration(job)
         if calibration is None:
@@ -1130,7 +1152,7 @@ class NewModelPage(QWidget):
             return
         self._submitted = self._with_pending_retry(latest_submitted_job(self._sources.training_data))
         self._note_epoch(self._submitted)
-        self._apply_capture_brightness()
+        self._apply_new_product_station_settings()
         self._render()
         self._sync_status_timer()
 
