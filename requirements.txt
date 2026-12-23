@@ -188,7 +188,7 @@ packaging==24.2
     #   pytorch-lightning
     #   scikit-image
     #   torchmetrics
-pandas==2.3.1
+pandas==3.1.2
     # via
     #   anomalib
     #   yolo11-inference (pyproject.toml)
