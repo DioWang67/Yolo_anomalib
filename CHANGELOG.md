@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-A retrain now replaces the detector and keeps the inspection rules the line
+## [2.4.0] - 2026-12-23
+
+MINOR on 2.3.0, cut the day #113 merged; it also carries the 12-23 dependency
+security bumps (#107). A retrain now replaces the detector and keeps the inspection rules the line
 runs, so products other than Cable1 (products made with 新模型) can be retrained
 (GAP-20, GAP-21). The operator handoff moves to schema 7; it needs
 Yolo11_auto_train 0.8.0 and both sides must be updated together: either side
