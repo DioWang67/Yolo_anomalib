@@ -22,6 +22,8 @@ updates:
     groups:
       python-dependencies:
         patterns: ["*"]
+        # Majors arrive one per PR so a breaking release can't hide in the group.
+        update-types: ["minor", "patch"]
     open-pull-requests-limit: 5
     # Coupled to anomalib 2.7.0 on torch 2.13.0 (upgraded together 2026-10).
     # Moving any of these is a station-validated upgrade, not a bot PR; their
@@ -40,3 +42,7 @@ updates:
       - dependency-name: "opencv-python*"
       - dependency-name: "onnxruntime"
       - dependency-name: "jsonargparse"
+      # tools/lint_ratchet.py baselines are counted with one ruff version and
+      # refuse any other; moving ruff or mypy means recounting them.
+      - dependency-name: "ruff"
+      - dependency-name: "mypy"
