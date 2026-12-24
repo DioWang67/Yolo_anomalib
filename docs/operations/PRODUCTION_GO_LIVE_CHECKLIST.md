@@ -240,10 +240,10 @@ color_preflight 的判定是 `OK`。
 
 ### 已知限制
 
-- 補訓在提交工作時就固定了檢測規則。提交之後在工程頁改的規則，部署時會被提交當時的規則蓋掉。
-  補訓期間不要調整同一產品的檢測規則；要調就等部署完成，或重新送出補訓。
-- 模型設定裡的存檔開關、逾時與 `fail_on_unexpected` 目前不會生效（工作區規格書 GAP-07）。
-  上線前不要依賴工程頁的這幾個欄位，要以實際存檔結果為準。
+- 補訓在提交工作時就固定了檢測規則。提交之後在工程頁改並上線的規則，不會進到這次補訓；部署後的
+  自動候選會標示和產線不同的規則（2.5.0 起），上線前要確認。補訓期間最好不要調整同一產品的檢測規則。
+- 有生效組合的產品，在工程頁改規則參數會建立候選組合，驗收並上線後才生效；存檔開關與輸出資料夾
+  存檔後立即生效（2.5.0 起；之前存檔開關與 `fail_on_unexpected` 寫在模型設定裡不會生效，GAP-07）。
 
 ## 第二部分：工具指令與 PCBA 試產補充
 
@@ -284,8 +284,7 @@ This checklist targets controlled PCBA inspection rollout. Passing it means the 
 - [ ] `save_original`, `save_annotated`, and `save_crops` are enabled.
 - [ ] `fail_on_unexpected` is enabled.
 
-  上面兩項：寫在模型設定裡的值目前不會生效（工作區規格書 GAP-07，見第一部分「已知限制」），
-  要以實際的存檔結果與判定確認。
+  上面兩項：有生效組合時，檢查的是組合快照加站點欄位（`production_readiness_check.py` 2.5.0 起會讀組合）。
 - [ ] Camera, lens, lighting, and fixture settings are locked.
 - [ ] 已記錄 `calibration.target_luma`，並以 Golden Sample 通過開線校正。
 - [ ] Golden board images pass consistently.

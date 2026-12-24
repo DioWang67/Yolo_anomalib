@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -67,7 +67,7 @@ from core.services.inspection_release_models import (
     InspectionReleaseError,
     ReleaseStatus,
 )
-from core.services.retrain_release_candidate import CandidateResult
+from core.services.retrain_release_candidate import CandidateOutcome, CandidateResult
 
 logger = logging.getLogger(__name__)
 
@@ -134,6 +134,9 @@ _T: dict[str, dict[str, str]] = {
         "stop_first": "請先停止目前檢測。",
         "not_authorized": "工程權限已失效，請重新進入工程控制台。",
         "risk_confirm": "{warnings}\n\n仍要承擔風險並上線嗎？",
+        "rules_drift_title": "規則和目前產線不同",
+        "rules_unreadable": "無法讀取目前產線規則，不能確認候選和產線的差異，未上線：{error}",
+        "rules_drift_confirm": "這個候選的檢測規則和目前產線不同：\n{fields}\n上線後產線會改用候選的規則。確定要上線嗎？",
         "activated": "已上線：{version}",
         "activate_failed": "上線失敗：{error}",
         "load_failed": "讀取補訓狀態失敗：{error}",
@@ -208,6 +211,9 @@ _T: dict[str, dict[str, str]] = {
         "stop_first": "Stop the running inspection first.",
         "not_authorized": "Engineering access expired; re-enter Engineering.",
         "risk_confirm": "{warnings}\n\nGo live and accept the risk?",
+        "rules_drift_title": "Rules differ from the line",
+        "rules_unreadable": "Cannot read the rules the line runs, so the candidate cannot be compared; not put live: {error}",
+        "rules_drift_confirm": "This candidate's inspection rules differ from the line:\n{fields}\nGoing live puts the candidate's rules on the line. Go live?",
         "activated": "Live: {version}",
         "activate_failed": "Go live failed: {error}",
         "load_failed": "Could not read retraining state: {error}",
@@ -310,6 +316,9 @@ class RetrainingFlowSources:
     #: The page only writes (draft, activation) inside an engineering session.
     is_authorized: Callable[[], bool] = lambda: True
     candidate_cache: dict[tuple[str, str, str], CandidateResult] = field(default_factory=dict)
+    #: Compares a candidate's rules with what the line runs at the moment of
+    #: going live; ``None`` falls back to the comparison made when it was built.
+    recheck_rules_drift: Callable[[str, str, Any], tuple[str, ...]] | None = None
 
     @classmethod
     def for_station(
@@ -328,14 +337,38 @@ class RetrainingFlowSources:
         from core.services.deployment_liveness import DeploymentLivenessReader
         from core.services.inspection_release_store import InspectionReleaseStore
         from core.services.model_version_registry import ModelVersionRegistry
-        from core.services.retrain_release_candidate import ensure_retrain_candidate
+        from core.services.production_rules import resolve_production_rules
+        from core.services.retrain_release_candidate import (
+            candidate_rules_drift,
+            ensure_retrain_candidate,
+        )
         from core.station_data import inspection_releases_dir
         from tools.retraining_workspaces import list_retraining_workspaces
 
         store = InspectionReleaseStore(inspection_releases_dir(Path(station_data)))
         liveness_reader = DeploymentLivenessReader.for_station(models_root, station_data)
 
+        def _line_rules(product: str, area: str) -> Mapping[str, Any] | None:
+            rules = resolve_production_rules(
+                models_dir=Path(models_root),
+                station_data_dir=Path(station_data),
+                product=product,
+                area=area,
+            )
+            return rules.config if rules is not None else None
+
         def ensure(product: str, area: str, weight_sha256: str, batch_label: str) -> CandidateResult:
+            # What the line runs now, so the candidate can say which rules it
+            # would change. Unreadable rules are not "no difference".
+            try:
+                rules = resolve_production_rules(
+                    models_dir=Path(models_root),
+                    station_data_dir=Path(station_data),
+                    product=product,
+                    area=area,
+                )
+            except ValueError as exc:  # InspectionReleaseError is a ValueError
+                return CandidateResult(CandidateOutcome.UNAVAILABLE, reason=f"無法讀取目前產線規則：{exc}")
             return ensure_retrain_candidate(
                 store=store,
                 registry=ModelVersionRegistry(Path(models_root)),
@@ -343,6 +376,7 @@ class RetrainingFlowSources:
                 area=area,
                 deployed_weight_sha256=weight_sha256,
                 batch_label=batch_label,
+                production_rules=rules.config if rules is not None else None,
             )
 
         return cls(
@@ -356,6 +390,12 @@ class RetrainingFlowSources:
             read_manifest=lambda product, area: read_deployment_manifest(models_root, product, area),
             ensure_candidate=ensure,
             release_store=store,
+            recheck_rules_drift=lambda product, area, release: candidate_rules_drift(
+                release,
+                _line_rules(product, area),
+                product=product,
+                area=area,
+            ),
             is_inspection_running=is_inspection_running,
             is_authorized=is_authorized,
         )
@@ -582,7 +622,9 @@ class RetrainingFlowPage(QWidget):
         if cached is not None and cached.release is not None:
             # Re-read: quick acceptance turns the DRAFT into TESTED.
             release = sources.release_store.load(cached.release.scope, cached.release.release_id)
-            cached = CandidateResult(cached.outcome, release=release, active_release=cached.active_release)
+            # Keep the rules comparison and reason: rebuilding the result here
+            # used to drop them, so the drift warning vanished on refresh.
+            cached = replace(cached, release=release)
             sources.candidate_cache[key] = cached
             return cached
         if cached is not None and not force:
@@ -1165,6 +1207,8 @@ class RetrainingFlowPage(QWidget):
             self._feedback(text("need_identity"), "warn")
             return
         store = sources.release_store
+        if not self._confirm_rules_drift(sources, release):
+            return
         if mode is ActivationMode.RISK_ACCEPTED:
             warnings = "\n".join(
                 localize_policy_warning(warning, self._language)
@@ -1196,6 +1240,32 @@ class RetrainingFlowPage(QWidget):
         self.reason_edit.clear()
         self.release_activated.emit(release)
         self.refresh(force=True)
+
+    def _confirm_rules_drift(self, sources: RetrainingFlowSources, release: Any) -> bool:
+        """Whether going live may proceed after showing which rules would change.
+
+        The line may have changed since the page read it (another release
+        went live), so the comparison is made again with what it runs now.
+        Rules that cannot be read stop the activation.
+        """
+        text = self._text
+        drift = self._candidate.rules_drift if self._candidate is not None else ()
+        if sources.recheck_rules_drift is not None:
+            try:
+                drift = sources.recheck_rules_drift(release.scope.product, release.scope.area, release)
+            except ValueError as exc:  # InspectionReleaseError is a ValueError
+                self._feedback(text("rules_unreadable").format(error=exc), "ng")
+                return False
+        if not drift:
+            return True
+        answer = QMessageBox.question(
+            self,
+            text("rules_drift_title"),
+            text("rules_drift_confirm").format(fields="\n".join(drift)),
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        return answer == QMessageBox.Yes
 
     def _feedback(self, message: str, tone_name: str) -> None:
         tone = theme.tone(tone_name)

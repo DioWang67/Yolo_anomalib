@@ -7,6 +7,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Engineering-page parameters now take effect where the screen says they do
+(GAP-07 and the release override behind it). Inference only; Yolo11_auto_train
+and the operator handoff (schema 7) are unchanged. Planned as 2.5.0 (MINOR).
+
+### Added
+- Rule edits on a product with an active inspection release become a DRAFT
+  release candidate (`core/services/parameter_release_candidate.py`): the edit
+  is applied to the snapshot the line runs, saved once as a content-named
+  snapshot under `models/<P>/<A>/yolo/versions/params/`, and bound into a DRAFT
+  that differs from the active release only in the YOLO config. It reaches the
+  line only through combination acceptance and activation, and a rollback
+  restores the previous parameters. The same edit twice reuses the DRAFT; an
+  edit that changes nothing creates nothing; a snapshot whose weights are not
+  the release's model is refused.
+- `core/services/model_parameter_service.py`: one place that reads what the
+  line runs (release snapshot plus station-local fields, or the live
+  `config.yaml`) and saves an edit where it takes effect. A release that fails
+  verification stops the dialog instead of falling back to the live file.
+- Retrain candidates compare their rules with the line's
+  (`core/services/rules_diff.py`, `CandidateResult.rules_drift`). A retrain
+  carries the rules of the moment it was submitted; when they no longer match,
+  the candidate's reason, step 4 of 模型補訓 and a confirmation before going
+  live name the rules it would change (including whether position checking is
+  on), instead of reverting them silently. Going live from 模型補訓 compares
+  again with the rules the line runs at that moment, and is refused when they
+  cannot be read. Rules that cannot be read make the candidate unavailable
+  rather than "no difference".
+- `tools/production_readiness_check.py --station-data`: a product with an
+  active release is checked against the release it runs (default: discovered
+  from `--config`). `run_readiness_checks(station_data_dir=...)` keeps reading
+  the live file when the argument is omitted (`tools/pcba_pilot.py`).
+
+### Changed
+- 編輯目前檢測參數 shows the values the line runs. With an active release it
+  names the release and its ID, saves saving/output settings to the live config
+  at once, turns other rules into a candidate, and locks model weights, colour
+  model, colour checker and input size (they follow the release's components);
+  an Anomalib scope with an active release is read-only. Under a release the
+  colour model field names the release's colour component (what the line
+  uses), not the snapshot's path. When a candidate is built but the
+  saving/output settings cannot be written (for example a deploy lock), both
+  outcomes are reported; a reload failure after a save is reported as such and
+  logged with its traceback. Only fields the user
+  changed are saved (position and duplicate-filter settings as whole groups),
+  so an unchanged save writes nothing. The inference timeout field is removed:
+  the YOLO path never used it (GAP-08).
+- Model config fields are classified in one list (`core/model_config_fields.py`)
+  that the runtime merge and the readiness check share; a test fails when a
+  schema field is in no group.
+
+### Fixed
+- GAP-07: `fail_on_unexpected`, `save_original`, `save_processed`,
+  `save_annotated`, `save_crops`, `save_fail_only`, `jpeg_quality`,
+  `png_compression` and `max_crops_per_frame` in a model config are now merged
+  at runtime. Cable1/A and PCBA1/A/B already held the global defaults, so their
+  saving and verdicts do not change; LED A–D (frozen) start honouring their
+  config: FAIL images only, no crops or processed images, JPEG 90.
+- The dialog no longer tells an engineer that "the next inspection will use the
+  new values" for a product whose release overrides them (Cable1/A showed
+  `report_only` while the line ran `suppress`).
+
 ### Documentation
 - `docs/operations/PRODUCTION_GO_LIVE_CHECKLIST.md`: new part one, the go-live
   order once the station environment (camera, lighting, fixture, product list)

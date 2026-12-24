@@ -115,6 +115,8 @@ class _Station:
         self.authorized = True
         self.running = False
         self.candidate_calls = 0
+        #: What the line runs, for the candidate's rules comparison (None: not compared).
+        self.production_rules: dict | None = None
 
     def awaiting(self) -> None:
         self.jobs = [_Job("deployed")]
@@ -134,6 +136,7 @@ class _Station:
             area=area,
             deployed_weight_sha256=sha,
             batch_label=label,
+            production_rules=self.production_rules,
         )
 
     def sources(self) -> RetrainingFlowSources:
@@ -447,3 +450,119 @@ def test_a_batch_that_owns_the_station_weights_proceeds_to_acceptance(page, stat
     assert station.candidate_calls == 1
     assert page.view.steps[3].status == "current"
     assert page.summary_3.text() == "已通過關卡並部署 yolo 1.0.7。"
+
+
+
+# --- 2.5.0: going live asks first when the candidate changes the line's rules
+
+def test_activation_asks_before_putting_drifted_rules_on_the_line(page, station, monkeypatch) -> None:
+    from PyQt5.QtWidgets import QMessageBox
+
+    station.production_rules = {"conf_thres": 0.45}
+    station.awaiting()
+    page.set_scope("Cable1", "A")
+    asked: list[str] = []
+
+    def answer_no(_parent, _title, text, *_args, **_kwargs):
+        asked.append(text)
+        return QMessageBox.No
+
+    monkeypatch.setattr(QMessageBox, "question", answer_no)
+    page.operator_edit.setText("A1234")
+    page.reason_edit.setPlainText("補訓試跑")
+
+    page.go_live_button.click()
+
+    assert asked and "conf_thres" in asked[0]
+    assert station.store.active_pointer(station.active.scope)["display_version"] == "inspection-v1.0.10"
+    assert "規則和目前產線不同" in page.step_buttons[3].toolTip()
+
+
+def test_unreadable_rules_make_the_candidate_unavailable(tmp_path) -> None:
+    from _release_helpers import activate_cable1_release, write_yaml
+
+    from core.services.retrain_release_candidate import CandidateOutcome
+
+    station_data = tmp_path / "station_data"
+    snapshot = activate_cable1_release(tmp_path, station_data, {"conf_thres": 0.4})
+    write_yaml(snapshot, {"conf_thres": 0.9})
+    (tmp_path / "models").mkdir()
+    sources = RetrainingFlowSources.for_station(
+        training_data=tmp_path / "training",
+        models_root=tmp_path / "models",
+        station_data=station_data,
+        is_inspection_running=lambda: False,
+        is_authorized=lambda: True,
+    )
+
+    result = sources.ensure_candidate("Cable1", "A", "ab" * 32, "")
+
+    assert result.outcome is CandidateOutcome.UNAVAILABLE
+    assert result.reason.startswith("無法讀取目前產線規則")
+
+
+def test_drift_survives_a_refresh(page, station) -> None:
+    station.production_rules = {"conf_thres": 0.45}
+    station.awaiting()
+    page.set_scope("Cable1", "A")
+
+    page.refresh(force=True)
+
+    assert page.candidate.rules_drift == ("conf_thres",)
+    assert "規則和目前產線不同" in page.step_buttons[3].toolTip()
+
+
+def test_going_live_rechecks_the_rules_the_line_runs_now(qtbot, station, monkeypatch) -> None:
+    from dataclasses import replace as dc_replace
+
+    from PyQt5.QtWidgets import QMessageBox
+
+    from core.services.retrain_release_candidate import candidate_rules_drift
+
+    station.awaiting()
+    sources = dc_replace(
+        station.sources(),
+        recheck_rules_drift=lambda product, area, release: candidate_rules_drift(
+            release, station.production_rules, product=product, area=area
+        ),
+    )
+    widget = RetrainingFlowPage(sources, language="zh")
+    qtbot.addWidget(widget)
+    widget.set_scope("Cable1", "A")
+    assert widget.candidate.rules_drift == ()
+    station.production_rules = {"conf_thres": 0.45}  # the line changed after the page read it
+    asked: list[str] = []
+
+    def answer_no(_parent, _title, text, *_args, **_kwargs):
+        asked.append(text)
+        return QMessageBox.No
+
+    monkeypatch.setattr(QMessageBox, "question", answer_no)
+    widget.operator_edit.setText("A1234")
+    widget.reason_edit.setPlainText("補訓試跑")
+
+    widget.go_live_button.click()
+
+    assert asked and "conf_thres" in asked[0]
+    assert station.store.active_pointer(station.active.scope)["display_version"] == "inspection-v1.0.10"
+
+
+def test_going_live_is_refused_when_the_line_rules_cannot_be_read(qtbot, station) -> None:
+    from dataclasses import replace as dc_replace
+
+    from core.services.inspection_release_models import InspectionReleaseError
+
+    def unreadable(_product, _area, _release):
+        raise InspectionReleaseError("snapshot checksum mismatch")
+
+    station.awaiting()
+    widget = RetrainingFlowPage(dc_replace(station.sources(), recheck_rules_drift=unreadable), language="zh")
+    qtbot.addWidget(widget)
+    widget.set_scope("Cable1", "A")
+    widget.operator_edit.setText("A1234")
+    widget.reason_edit.setPlainText("補訓試跑")
+
+    widget.go_live_button.click()
+
+    assert station.store.active_pointer(station.active.scope)["display_version"] == "inspection-v1.0.10"
+    assert "無法讀取目前產線規則" in widget.live_feedback.text()

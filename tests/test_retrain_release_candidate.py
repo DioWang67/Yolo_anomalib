@@ -225,3 +225,67 @@ def test_empty_manifest_hash_is_unavailable(station) -> None:
     )
 
     assert result.outcome is CandidateOutcome.UNAVAILABLE
+
+
+# --- 2.5.0: a candidate says which rules it would change on the line --------
+
+def _write_snapshot(record: ModelVersionRecord, rules: dict) -> None:
+    import yaml
+
+    record.config_snapshot_path.write_text(
+        yaml.safe_dump({"weights": record.weight_path.as_posix(), **rules}, sort_keys=False),
+        encoding="utf-8",
+    )
+
+
+def _ensure(store, old, new, production_rules):
+    return ensure_retrain_candidate(
+        store=store,
+        registry=_Registry([old, new]),
+        product="Cable1",
+        area="A",
+        deployed_weight_sha256=new.weight_sha256,
+        batch_label="Cable1_A_v0.0.3",
+        production_rules=production_rules,
+    )
+
+
+def test_candidate_lists_rules_that_differ_from_the_line(station) -> None:
+    store, old, new, _active, _colour = station
+    _write_snapshot(new, {"conf_thres": 0.4, "position_config": {"Cable1": {"A": {"enabled": True}}}})
+    production = {
+        "weights": "models/Cable1/A/yolo/weights/Cable1_A_v1.0.6.onnx",
+        "conf_thres": 0.45,
+        "position_config": {"Cable1": {"A": {"enabled": False}}},
+    }
+
+    result = _ensure(store, old, new, production)
+
+    assert result.outcome is CandidateOutcome.CREATED
+    assert result.rules_drift == ("conf_thres", "position_config.Cable1.A.enabled")
+    assert "⚠" in result.release.reason
+    assert "conf_thres" in result.release.reason
+
+
+def test_candidate_matching_the_line_has_no_warning(station) -> None:
+    store, old, new, _active, _colour = station
+    _write_snapshot(new, {"conf_thres": 0.4})
+
+    result = _ensure(store, old, new, {"weights": "other.onnx", "conf_thres": 0.4})
+
+    assert result.outcome is CandidateOutcome.CREATED
+    assert result.rules_drift == ()
+    assert "⚠" not in result.release.reason
+
+
+def test_existing_candidate_reports_drift_again(station) -> None:
+    store, old, new, _active, _colour = station
+    _write_snapshot(new, {"conf_thres": 0.4})
+    production = {"conf_thres": 0.45}
+
+    first = _ensure(store, old, new, production)
+    second = _ensure(store, old, new, production)
+
+    assert second.outcome is CandidateOutcome.EXISTING
+    assert second.release.release_id == first.release.release_id
+    assert second.rules_drift == ("conf_thres",)

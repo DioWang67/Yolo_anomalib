@@ -8,7 +8,7 @@ import pytest
 from _release_helpers import activate_cable1_release, write_live_config, write_yaml
 
 from core.services.inspection_release_store import InspectionReleaseError
-from core.services.production_rules import resolve_production_rules, rules_sha256
+from core.services.production_rules import resolve_line_config, resolve_production_rules, rules_sha256
 
 # Shared with Yolo11_auto_train's tests/test_station_rules.py: both repos must
 # fingerprint a rules config identically or every retrain is refused.
@@ -124,3 +124,52 @@ def test_int_keys_are_normalised_before_the_fingerprint(tmp_path: Path) -> None:
     assert rules.config["class_map"] == {"0": "Black", "10": "Red", "2": "Green"}
     # What the training side recomputes after reading the handoff JSON.
     assert rules.sha256 == rules_sha256(json.loads(json.dumps(rules.to_handoff()))["config"])
+
+
+def test_line_config_reports_release_and_snapshot(tmp_path: Path) -> None:
+    station_data = tmp_path / "station_data"
+    snapshot = activate_cable1_release(tmp_path, station_data, SNAPSHOT_RULES)
+    models = tmp_path / "models"
+    live_path = write_live_config(models, LIVE_CONFIG)
+
+    line = resolve_line_config(models_dir=models, station_data_dir=station_data, product="Cable1", area="A")
+
+    assert line is not None
+    assert line.release is not None
+    assert line.release.display_version == "inspection-v1.0.10"
+    assert line.snapshot_path == snapshot.resolve()
+    assert line.live_path == live_path
+    assert line.config["steps"]["cross_class_duplicate_filter"]["mode"] == "suppress"
+    assert line.config["exposure_time"] == 2222
+
+
+def test_line_config_without_release_is_the_live_config(tmp_path: Path) -> None:
+    models = tmp_path / "models"
+    write_live_config(models, LIVE_CONFIG)
+
+    line = resolve_line_config(
+        models_dir=models, station_data_dir=tmp_path / "station_data", product="Cable1", area="A"
+    )
+
+    assert line is not None
+    assert line.release is None
+    assert line.snapshot_path is None
+    assert line.config == LIVE_CONFIG
+
+
+def test_line_config_reads_the_requested_inference_type(tmp_path: Path) -> None:
+    models = tmp_path / "models"
+    anomalib = models / "Cable1" / "A" / "anomalib" / "config.yaml"
+    write_yaml(anomalib, {"enable_anomalib": True})
+
+    line = resolve_line_config(
+        models_dir=models,
+        station_data_dir=tmp_path / "station_data",
+        product="Cable1",
+        area="A",
+        inference_type="anomalib",
+    )
+
+    assert line is not None
+    assert line.live_path == anomalib
+    assert line.config == {"enable_anomalib": True}

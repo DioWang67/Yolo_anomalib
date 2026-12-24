@@ -17,9 +17,12 @@ from __future__ import annotations
 import enum
 import logging
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any, Protocol
+
+import yaml
 
 from core.services.inspection_release_builder import build_draft_release
 from core.services.inspection_release_models import (
@@ -31,6 +34,7 @@ from core.services.inspection_release_models import (
 )
 from core.services.inspection_release_store import sha256_file
 from core.services.model_version_registry import ModelVersionRecord
+from core.services.rules_diff import retrain_rules_drift
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +42,10 @@ RELEASE_VERSION_PREFIX = "inspection-v1.0."
 _RELEASE_VERSION_RE = re.compile(r"inspection-v1\.0\.([0-9]+)")
 AUTO_CANDIDATE_OPERATOR = "系統自動建立"
 AUTO_CANDIDATE_SOURCE = "retrain_auto_candidate"
+RULES_DRIFT_WARNING = (
+    "⚠ 這個候選的檢測規則和目前產線不同：{fields}。上線後產線會改用候選的規則；"
+    "如果這不是你要的，請重新送出補訓。"
+)
 _YOLO = "yolo"
 
 
@@ -61,6 +69,9 @@ class CandidateResult:
     release: InspectionRelease | None = None
     active_release: InspectionRelease | None = None
     reason: str = ""
+    #: Rules the candidate would change on the line (see ``rules_diff``);
+    #: empty when they match or when no production rules were given.
+    rules_drift: tuple[str, ...] = ()
 
 
 class ReleaseStore(Protocol):
@@ -112,6 +123,7 @@ def ensure_retrain_candidate(
     area: str,
     deployed_weight_sha256: str,
     batch_label: str = "",
+    production_rules: Mapping[str, Any] | None = None,
 ) -> CandidateResult:
     """Return the DRAFT that would put the deployed weights on the line.
 
@@ -119,6 +131,12 @@ def ensure_retrain_candidate(
     pins ``deployed_weight_sha256`` it is returned instead of a new draft.
     Two windows racing past that check would leave a second, identical
     draft; that costs nothing on the line, so no cross-process lock is taken.
+
+    ``production_rules`` is the config the line runs now
+    (``production_rules.resolve_production_rules``). A retrain carries the
+    rules of the moment it was submitted; when they no longer match, the
+    candidate says which rules it would change (``rules_drift``) instead of
+    silently putting the old ones back on the line.
     """
     deployed_sha = str(deployed_weight_sha256 or "").strip().lower()
     if not deployed_sha:
@@ -143,7 +161,13 @@ def ensure_retrain_candidate(
     )
     for release in scope_releases:  # newest first
         if release.status is not ReleaseStatus.BLOCKED and yolo_weight_sha256(release) == deployed_sha:
-            return CandidateResult(CandidateOutcome.EXISTING, release=release, active_release=active)
+            try:
+                drift = candidate_rules_drift(release, production_rules, product=product, area=area)
+            except InspectionReleaseError as exc:
+                return CandidateResult(CandidateOutcome.UNAVAILABLE, active_release=active, reason=str(exc))
+            return CandidateResult(
+                CandidateOutcome.EXISTING, release=release, active_release=active, rules_drift=drift
+            )
 
     record = _find_deployed_model(registry, product, area, deployed_sha)
     if record is None:
@@ -155,14 +179,22 @@ def ensure_retrain_candidate(
 
     batch_text = f"補訓 {batch_label} " if batch_label else "補訓"
     try:
+        drift = (
+            _rules_drift(record.config_snapshot_path, production_rules, product, area)
+            if record.config_snapshot_path is not None
+            else ()
+        )
+        reason = (
+            f"{batch_text}部署後自動建立：沿用 {active.display_version} 的其他元件，"
+            f"只換 YOLO 模型為 {record.version}。"
+        )
+        if drift:
+            reason += RULES_DRIFT_WARNING.format(fields="、".join(drift))
         draft = build_draft_release(
             record,
             display_version=next_release_display_version(scope_releases),
             operator=AUTO_CANDIDATE_OPERATOR,
-            reason=(
-                f"{batch_text}部署後自動建立：沿用 {active.display_version} 的其他元件，"
-                f"只換 YOLO 模型為 {record.version}。"
-            ),
+            reason=reason,
         )
         candidate = store.commit(_carry_over_components(draft, active, batch_label))
     except (InspectionReleaseError, OSError, ValueError) as exc:
@@ -175,7 +207,9 @@ def ensure_retrain_candidate(
         area,
         record.version,
     )
-    return CandidateResult(CandidateOutcome.CREATED, release=candidate, active_release=active)
+    return CandidateResult(
+        CandidateOutcome.CREATED, release=candidate, active_release=active, rules_drift=drift
+    )
 
 
 def _find_deployed_model(
@@ -213,3 +247,39 @@ def _carry_over_components(
     yolo = replace(yolo, metadata=tuple(sorted(metadata.items())))
     others = tuple(component for component in active.components if component.kind != _YOLO)
     return replace(draft, components=(yolo, *others))
+
+
+def candidate_rules_drift(
+    release: InspectionRelease,
+    production_rules: Mapping[str, Any] | None,
+    *,
+    product: str,
+    area: str,
+) -> tuple[str, ...]:
+    """Rules ``release``'s YOLO config would change on the line now.
+
+    Raises:
+        InspectionReleaseError: the release's snapshot cannot be read.
+    """
+    yolo = next((component for component in release.components if component.kind == _YOLO), None)
+    if yolo is None or not yolo.config_path:
+        raise InspectionReleaseError("候選發版沒有 YOLO 設定快照")
+    return _rules_drift(Path(yolo.config_path), production_rules, product, area)
+
+
+def _rules_drift(
+    snapshot_path: Path,
+    production_rules: Mapping[str, Any] | None,
+    product: str,
+    area: str,
+) -> tuple[str, ...]:
+    """Rules the candidate's YOLO snapshot would change on the line."""
+    if production_rules is None:
+        return ()
+    try:
+        candidate = yaml.safe_load(Path(snapshot_path).read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError) as exc:
+        raise InspectionReleaseError(f"候選的設定快照無法讀取：{snapshot_path}: {exc}") from exc
+    if not isinstance(candidate, dict):
+        raise InspectionReleaseError(f"候選的設定快照不是 mapping：{snapshot_path}")
+    return retrain_rules_drift(production_rules, candidate, product=product, area=area)

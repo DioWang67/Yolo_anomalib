@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import tempfile
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
@@ -12,6 +13,15 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+
+# The SOPs run this file as a script (``python tools\production_readiness_check.py``),
+# which puts tools/ rather than the repo root on sys.path.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from core.model_config_fields import merge_model_layer  # noqa: E402
+from core.services.production_rules import resolve_line_config  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -29,6 +39,7 @@ def run_readiness_checks(
     product: str | None = None,
     area: str | None = None,
     source_paths: set[Path] | None = None,
+    station_data_dir: str | Path | None = None,
 ) -> list[ReadinessCheck]:
     """Run production readiness checks against a YAML config.
 
@@ -39,12 +50,18 @@ def run_readiness_checks(
         source_paths: Optional collector populated with every resolved file path
             used by the checks. Callers writing a report must protect these paths
             from destination collisions.
+        station_data_dir: Station data folder. When given, a product with an
+            active inspection release is checked against the release snapshot
+            the line runs (plus its station-local fields), not the live
+            ``config.yaml``. Omitted, the live file is read as before.
 
     Returns:
         Ordered readiness check results.
     """
     path = Path(config_path)
-    config, effective_path = _load_effective_config(path, product, area)
+    config, effective_path, release_label = _load_effective_config(
+        path, product, area, station_data_dir
+    )
     if source_paths is not None:
         source_paths.update(
             {
@@ -61,7 +78,8 @@ def run_readiness_checks(
         checks,
         "model_config_loaded",
         effective_path.exists(),
-        f"effective_config={effective_path}",
+        f"effective_config={effective_path}"
+        + (f"; release={release_label}" if release_label else ""),
     )
     _add(
         checks,
@@ -244,13 +262,24 @@ def _load_yaml(path: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _load_effective_config(path: Path, product: str | None, area: str | None) -> tuple[dict[str, Any], Path]:
-    """Merge the selected model config when a global config is supplied."""
+def _load_effective_config(
+    path: Path,
+    product: str | None,
+    area: str | None,
+    station_data_dir: str | Path | None = None,
+) -> tuple[dict[str, Any], Path, str | None]:
+    """Merge the selected model config when a global config is supplied.
+
+    The merge follows the runtime (``core.model_config_fields``): a model
+    field the runtime ignores does not pass the check either. Returns the
+    effective config, the model config file it came from, and the active
+    release's display version when the line runs a release.
+    """
     base = _load_yaml(path)
     product_name = product or str(base.get("current_product") or "")
     area_name = area or str(base.get("current_area") or "")
     if not product_name or not area_name or "models" in path.parts:
-        return base, path
+        return base, path, None
 
     relative = Path("models") / product_name / area_name / "yolo" / "config.yaml"
     candidates: list[Path] = []
@@ -259,16 +288,38 @@ def _load_effective_config(path: Path, product: str | None, area: str | None) ->
     if path.parent.resolve() == Path.cwd().resolve():
         candidates.append(Path.cwd() / relative)
     if not candidates:
-        return base, path
+        return base, path, None
     model_path = next((candidate for candidate in candidates if candidate.exists()), None)
     if model_path is None:
-        return base, candidates[0]
-    model = _load_yaml(model_path)
-    effective = dict(base)
-    effective.update(model)
-    if isinstance(base.get("steps"), dict) and isinstance(model.get("steps"), dict):
-        effective["steps"] = {**base["steps"], **model["steps"]}
-    return effective, model_path
+        return base, candidates[0], None
+    model, effective_path, release_label = _model_layer(
+        model_path, product_name, area_name, station_data_dir
+    )
+    effective = merge_model_layer(base, model)
+    # Identity, not a runtime setting: the runtime takes it from the selection.
+    effective["current_product"] = product_name
+    effective["current_area"] = area_name
+    return effective, effective_path, release_label
+
+
+def _model_layer(
+    model_path: Path,
+    product: str,
+    area: str,
+    station_data_dir: str | Path | None,
+) -> tuple[dict[str, Any], Path, str | None]:
+    """The model config the line runs: the active release's, or the live file."""
+    if station_data_dir is None:
+        return _load_yaml(model_path), model_path, None
+    line = resolve_line_config(
+        models_dir=model_path.parents[3],
+        station_data_dir=Path(station_data_dir),
+        product=product,
+        area=area,
+    )
+    if line is None or line.release is None:
+        return _load_yaml(model_path), model_path, None
+    return line.config, line.snapshot_path or model_path, line.release.display_version
 
 
 def _position_required(config: dict[str, Any], position_cfg: dict[str, Any]) -> bool:
@@ -518,17 +569,31 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--product", default=None, help="Product override")
     parser.add_argument("--area", default=None, help="Area override")
     parser.add_argument("--output-json", default=None, help="Optional JSON report path")
+    parser.add_argument(
+        "--station-data",
+        default=None,
+        help=(
+            "Station data folder; a product with an active inspection release is "
+            "checked against the release it runs. Default: discovered from --config."
+        ),
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
+    station_data_dir = args.station_data
+    if station_data_dir is None:
+        from core.station_data import load_station_data_paths
+
+        station_data_dir = load_station_data_paths(Path(args.config).resolve().parent).root
     source_paths: set[Path] = set()
     checks = run_readiness_checks(
         args.config,
         product=args.product,
         area=args.area,
         source_paths=source_paths,
+        station_data_dir=station_data_dir,
     )
     for check in checks:
         print(f"[{check.status}] {check.name}: {check.message}")

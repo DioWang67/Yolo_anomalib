@@ -1522,3 +1522,78 @@ def test_storage_row_is_localized_and_follows_language_changes(gui):
 
     gui.apply_language("zh")
     assert "失敗" in gui.info_panel.storage_status_label.text()
+
+
+# --- 2.5.0: what the engineering parameter page says after saving -----------
+
+def _candidate_result(outcome_name: str):
+    from types import SimpleNamespace
+
+    from core.services.parameter_release_candidate import ParameterCandidateOutcome
+
+    return SimpleNamespace(
+        outcome=ParameterCandidateOutcome[outcome_name],
+        release=SimpleNamespace(display_version="inspection-v1.0.11"),
+        active_release=SimpleNamespace(display_version="inspection-v1.0.10"),
+        changed_fields=("conf_thres",),
+    )
+
+
+def _zh(key, **kwargs):
+    return tr("zh", key).format(**kwargs)
+
+
+def test_save_message_for_a_new_candidate():
+    from pathlib import Path
+
+    from app.gui.main_window import _model_config_save_message
+    from core.services.model_parameter_service import ParameterSaveResult
+
+    result = ParameterSaveResult(backup_path=Path("b.yaml"), candidate=_candidate_result("CREATED"))
+
+    message = _model_config_save_message(result, "inspection-v1.0.10", _zh)
+
+    assert "已建立候選 inspection-v1.0.11" in message
+    assert "目前產線仍是 inspection-v1.0.10" in message
+    assert "conf_thres" in message
+    assert "存檔與輸出設定已更新" in message
+
+
+def test_save_message_for_station_fields_only():
+    from pathlib import Path
+
+    from app.gui.main_window import _model_config_save_message
+    from core.services.model_parameter_service import ParameterSaveResult
+
+    result = ParameterSaveResult(backup_path=Path("b.yaml"), candidate=None)
+
+    message = _model_config_save_message(result, "inspection-v1.0.10", _zh)
+
+    assert "存檔與輸出設定已更新" in message
+    assert "候選" not in message
+
+
+def test_save_message_when_nothing_changed():
+    from app.gui.main_window import _model_config_save_message
+    from core.services.model_parameter_service import ParameterSaveResult
+
+    result = ParameterSaveResult(backup_path=None, candidate=None)
+
+    assert _model_config_save_message(result, "inspection-v1.0.10", _zh) == "沒有修改任何參數。"
+
+
+def test_save_message_reports_a_failed_station_write():
+    from app.gui.main_window import _model_config_save_message
+    from core.services.model_parameter_service import ParameterSaveResult
+
+    result = ParameterSaveResult(
+        backup_path=None,
+        candidate=_candidate_result("CREATED"),
+        station_error="Model deployment is in progress",
+    )
+
+    message = _model_config_save_message(result, "inspection-v1.0.10", _zh)
+
+    assert "已建立候選 inspection-v1.0.11" in message
+    assert "存檔與輸出設定沒有更新" in message
+    assert "Model deployment is in progress" in message

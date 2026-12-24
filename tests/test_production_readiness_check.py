@@ -386,3 +386,81 @@ def test_global_config_loads_selected_model_config(tmp_path, monkeypatch):
     assert by_name["weights_exists"].status == "PASS"
     assert by_name["expected_items"].status == "PASS"
     assert by_name["position_check_enabled"].status == "PASS"
+
+
+# --- 2.5.0: the readiness check reads what the line runs --------------------
+
+def _released_station(tmp_path):
+    from _release_helpers import activate_cable1_release, write_live_config
+
+    station_data = tmp_path / "station_data"
+    activate_cable1_release(
+        tmp_path,
+        station_data,
+        {"weights": "snapshots/Cable1_A_v1.0.6.onnx", "conf_thres": 0.4, "timeout": 9},
+    )
+    write_live_config(
+        tmp_path / "models",
+        {"weights": "snapshots/Cable1_A_v1.0.6.onnx", "conf_thres": 0.3},
+    )
+    global_config = tmp_path / "config.yaml"
+    global_config.write_text("weights: missing.onnx\ntimeout: 2\n", encoding="utf-8")
+    return global_config, station_data
+
+
+def test_readiness_reads_the_release_the_line_runs(tmp_path, monkeypatch):
+    global_config, station_data = _released_station(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    checks = run_readiness_checks(
+        global_config, product="Cable1", area="A", station_data_dir=station_data
+    )
+
+    by_name = {check.name: check for check in checks}
+    assert by_name["conf_threshold_range"].message == "conf_thres=0.4"
+    assert "release=inspection-v1.0.10" in by_name["model_config_loaded"].message
+
+
+def test_readiness_without_station_data_keeps_reading_the_live_config(tmp_path, monkeypatch):
+    global_config, _ = _released_station(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    checks = run_readiness_checks(global_config, product="Cable1", area="A")
+
+    by_name = {check.name: check for check in checks}
+    assert by_name["conf_threshold_range"].message == "conf_thres=0.3"
+    assert "release=" not in by_name["model_config_loaded"].message
+
+
+def test_readiness_ignores_model_fields_the_runtime_ignores(tmp_path, monkeypatch):
+    from tools.production_readiness_check import _load_effective_config
+
+    global_config, station_data = _released_station(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    effective, _path, release_label = _load_effective_config(global_config, "Cable1", "A", station_data)
+
+    assert release_label == "inspection-v1.0.10"
+
+    assert effective["timeout"] == 2
+    assert effective["conf_thres"] == 0.4
+    assert effective["current_product"] == "Cable1"
+
+
+def test_the_documented_script_invocation_still_runs():
+    """The SOPs run ``python tools\\production_readiness_check.py`` from the repo root."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[1]
+    completed = subprocess.run(
+        [sys.executable, str(repo / "tools" / "production_readiness_check.py"), "--help"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert "--station-data" in completed.stdout

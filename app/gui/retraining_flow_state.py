@@ -64,6 +64,7 @@ _TEXT: dict[str, dict[str, str]] = {
         "candidate_unavailable": "無法建立候選發版：{reason}",
         "candidate_draft": "候選發版 {version} 已建立，待驗收。",
         "candidate_tested": "候選發版 {version} 已驗收。",
+        "candidate_rules_drift": "⚠ 規則和目前產線不同：{fields}",
         "candidate_blocked": "候選發版 {version} 已被封鎖，不能上線。",
         "choose_mode": "選擇上線方式後上線。",
         "unknown_reason": "原因不明",
@@ -100,6 +101,7 @@ _TEXT: dict[str, dict[str, str]] = {
         "candidate_unavailable": "Cannot create a candidate release: {reason}",
         "candidate_draft": "Candidate {version} created, awaiting acceptance.",
         "candidate_tested": "Candidate {version} accepted.",
+        "candidate_rules_drift": "⚠ Rules differ from the line: {fields}",
         "candidate_blocked": "Candidate {version} is blocked and cannot go live.",
         "choose_mode": "Choose how to go live.",
         "unknown_reason": "unknown reason",
@@ -257,12 +259,16 @@ def _derive_release_steps(
         statuses[3] = BLOCKED
         summaries[3] = text["candidate_blocked"].format(version=version)
         return
+    drift = getattr(candidate, "rules_drift", ())
+    drift_note = (
+        " " + text["candidate_rules_drift"].format(fields="、".join(drift)) if drift else ""
+    )
     if release.status is ReleaseStatus.DRAFT:
         statuses[3] = CURRENT
-        summaries[3] = text["candidate_draft"].format(version=version)
+        summaries[3] = text["candidate_draft"].format(version=version) + drift_note
         return
     statuses[3] = DONE
-    summaries[3] = text["candidate_tested"].format(version=version)
+    summaries[3] = text["candidate_tested"].format(version=version) + drift_note
     statuses[4] = CURRENT
     summaries[4] = text["choose_mode"]
 

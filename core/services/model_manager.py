@@ -15,6 +15,12 @@ from core.config import DetectionConfig
 from core.config_validation import validate_model_cfg
 from core.exceptions import ModelConfigError
 from core.logging_config import DetectionLogger
+from core.model_config_fields import (
+    RUNTIME_OPERATIONAL_FIELDS,
+    RUNTIME_OPTIONAL_FIELDS,
+    RUNTIME_SCALAR_FIELDS,
+    RUNTIME_STORAGE_AND_VERDICT_FIELDS,
+)
 from core.path_utils import project_root, resolve_path
 from core.security import resolve_result_output_dir, safe_segment
 from core.services.model_version_registry import restore_station_local_fields
@@ -248,41 +254,17 @@ class ModelManager:
         ``base_config`` here is always the caller-owned merged copy created
         in :meth:`switch` — never the shared global config.
         """
-        # --- Simple scalar overrides ---
-        _SCALAR_FIELDS = [
-            "device", "conf_thres", "iou_thres", "enable_yolo", "enable_anomalib",
-            "enable_color_check", "color_fail_closed", "enable_custom_backends",
-        ]
-        for field in _SCALAR_FIELDS:
-            if field in cfg and cfg.get(field) is not None:
-                setattr(base_config, field, cfg[field])
-
-        # --- Fields that only apply when present and non-None ---
-        _OPTIONAL_FIELDS = [
-            "exposure_time", "gain", "light_brightness", "calibration",
-            "expected_items", "position_config", "anomalib_config",
-            "color_threshold_overrides", "color_rules_overrides",
-            "color_decision_tuning", "color_roi_policy",
-            "color_baseline_algorithm_enforcement",
-            "backends", "pipeline", "defect_coverage",
-        ]
-        for field in _OPTIONAL_FIELDS:
-            if field in cfg and cfg.get(field) is not None:
-                setattr(base_config, field, cfg[field])
-
-        # Bounded operational settings may be overridden per model.  Schema
-        # validation owns their numeric ranges; absent values keep the global
-        # station defaults.
-        _OPERATIONAL_FIELDS = [
-            "buffer_limit",
-            "storage_queue_maxsize",
-            "image_queue_maxsize",
-            "image_queue_max_mb",
-            "image_write_timeout_seconds",
-            "min_free_disk_mb",
-            "flush_interval",
-        ]
-        for field in _OPERATIONAL_FIELDS:
+        # The field lists live in core.model_config_fields, which the
+        # readiness check shares and a test holds against the schema.
+        # Scalars, optional values, bounded operational limits, and what to
+        # save / whether unexpected parts fail (GAP-07) all apply only when
+        # present and non-None; absent values keep the global defaults.
+        for field in (
+            *RUNTIME_SCALAR_FIELDS,
+            *RUNTIME_OPTIONAL_FIELDS,
+            *RUNTIME_OPERATIONAL_FIELDS,
+            *RUNTIME_STORAGE_AND_VERDICT_FIELDS,
+        ):
             if cfg.get(field) is not None:
                 setattr(base_config, field, cfg[field])
 

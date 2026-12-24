@@ -302,6 +302,28 @@ def build_validated_release_from_matrix(
     return replace(draft, status=status, validation=validation)
 
 
+def unvalidated_evidence() -> ValidationEvidence:
+    """The evidence a DRAFT carries before any acceptance run."""
+    return ValidationEvidence(
+        report_path="",
+        report_sha256="",
+        run_id="UNVALIDATED",
+        sample_count=0,
+        combination_id="",
+        metrics=(
+            ("confirmed", 0),
+            ("errors", None),
+            ("fn", None),
+            ("fp", None),
+        ),
+        color_metrics=(
+            ("errors", None),
+            ("escape_rate", None),
+            ("overkill_rate", None),
+        ),
+    )
+
+
 def build_draft_release(
     model: ModelVersionRecord,
     *,
@@ -389,24 +411,7 @@ def build_draft_release(
                 ),
             )
         )
-    evidence = ValidationEvidence(
-        report_path="",
-        report_sha256="",
-        run_id="UNVALIDATED",
-        sample_count=0,
-        combination_id="",
-        metrics=(
-            ("confirmed", 0),
-            ("errors", None),
-            ("fn", None),
-            ("fp", None),
-        ),
-        color_metrics=(
-            ("errors", None),
-            ("escape_rate", None),
-            ("overkill_rate", None),
-        ),
-    )
+    evidence = unvalidated_evidence()
     return InspectionRelease(
         release_id=release_id or str(uuid4()),
         display_version=display_version,
