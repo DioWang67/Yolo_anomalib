@@ -129,12 +129,57 @@ from core.auto_trigger import (  # noqa: E402
     with_product_area_threshold,
 )
 from core.services.model_catalog import ModelCatalog  # noqa: E402
-from core.services.model_config_editor import (  # noqa: E402
-    ModelConfigEditError,
-    update_model_config,
+from core.services.inspection_release_models import (  # noqa: E402
+    InspectionReleaseError,
+)
+from core.services.model_config_editor import ModelConfigEditError  # noqa: E402
+from core.services.model_parameter_service import (  # noqa: E402
+    ParameterSaveResult,
+    load_parameter_view,
+    save_parameter_changes,
+)
+from core.services.parameter_release_candidate import (  # noqa: E402
+    ParameterCandidateOutcome,
 )
 
 _MANUAL_PIPELINE_RELEASE_POLL_MS = 50
+
+
+def _model_config_save_message(
+    result: ParameterSaveResult,
+    active_display_version: str | None,
+    translate: Callable[..., str],
+) -> str:
+    """What the engineering parameter page says after a save.
+
+    ``active_display_version`` is the release the page showed, or ``None``
+    when the product had no active release (then every edit went live).
+    """
+    parts: list[str] = []
+    candidate = result.candidate
+    if candidate is not None and candidate.release is not None:
+        key = (
+            "model_config_candidate_existing"
+            if candidate.outcome is ParameterCandidateOutcome.EXISTING
+            else "model_config_candidate_created"
+        )
+        parts.append(
+            translate(
+                key,
+                candidate=candidate.release.display_version,
+                active=candidate.active_release.display_version,
+                fields="、".join(candidate.changed_fields),
+            )
+        )
+    if result.backup_path is not None:
+        key = "model_config_saved" if active_display_version is None else "model_config_station_saved"
+        parts.append(translate(key, backup=result.backup_path))
+    if result.station_error:
+        parts.append(translate("model_config_station_failed", error=result.station_error))
+    if not parts:
+        return translate("model_config_no_change")
+    return "\n\n".join(parts)
+
 _MANUAL_PIPELINE_RELEASE_TIMEOUT_SECONDS = 10.0
 _PIPELINE_SHUTDOWN_SETTLE_TIMEOUT_SECONDS = 10.0
 
@@ -2561,33 +2606,46 @@ class DetectionSystemGUI(
             )
             return
 
-        config_path = self._catalog.config_path(product, area, inference_type)
         try:
+            view = load_parameter_view(
+                models_dir=self._models_base,
+                station_data_dir=self._station_paths.root,
+                product=product,
+                area=area,
+                inference_type=inference_type,
+            )
             dialog = ModelConfigDialog(
                 product=product,
                 area=area,
                 inference_type=inference_type,
-                config_path=config_path,
+                view=view,
                 language=self.current_language,
                 parent=self,
             )
-        except ModelConfigEditError as exc:
-            QMessageBox.critical(self, self._t("model_config_title"), str(exc))
+        except (InspectionReleaseError, ModelConfigEditError, ValueError, OSError) as exc:
+            # A release that fails verification must not fall back to showing
+            # the live file: the line is not running it.
+            QMessageBox.critical(
+                self,
+                self._t("model_config_title"),
+                self._t("model_config_view_error", error=exc),
+            )
             return
 
         if dialog.exec_() != QDialog.Accepted:
             return
 
         try:
-            result = update_model_config(
-                config_path,
-                dialog.changes(),
+            result = save_parameter_changes(
+                view=view,
+                edited=dialog.edited_changes(),
+                models_dir=self._models_base,
+                station_data_dir=self._station_paths.root,
                 product=product,
                 area=area,
             )
-            self.controller.reload_model_settings(product, area, inference_type)
-            self.load_available_models()
-        except Exception as exc:
+        except (InspectionReleaseError, ModelConfigEditError, ValueError, OSError) as exc:
+            self._logger.exception("Saving inspection parameters failed")
             QMessageBox.critical(
                 self,
                 self._t("model_config_title"),
@@ -2595,20 +2653,23 @@ class DetectionSystemGUI(
             )
             return
 
-        self.log_message(
-            self._t(
-                "model_config_updated",
-                product=product,
-                area=area,
-                model=inference_type,
-                backup=result.backup_path,
-            )
+        message = _model_config_save_message(
+            result,
+            view.release.display_version if view.release is not None else None,
+            self._t,
         )
-        QMessageBox.information(
-            self,
-            self._t("model_config_title"),
-            self._t("model_config_saved", backup=result.backup_path),
-        )
+        problem = bool(result.station_error)
+        try:
+            self.controller.reload_model_settings(product, area, inference_type)
+            self.load_available_models()
+        except Exception as exc:
+            # The save above stands; only the reload failed, so say exactly that.
+            self._logger.exception("Reloading model settings after a parameter save failed")
+            message += "\n\n" + self._t("model_config_reload_failed", error=exc)
+            problem = True
+        self.log_message(f"{product}/{area}/{inference_type}: {message}")
+        show = QMessageBox.warning if problem else QMessageBox.information
+        show(self, self._t("model_config_title"), message)
 
     def show_about(self):
         """Show the about dialog."""

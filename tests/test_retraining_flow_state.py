@@ -209,3 +209,18 @@ def test_a_superseded_deploy_does_not_ask_for_acceptance() -> None:
     assert _statuses(view) == [DONE, DONE, DONE, SKIPPED, SKIPPED]
     assert "已被之後的部署取代" in view.steps[3].summary
     assert "1.0.6" in view.steps[3].summary
+
+
+def test_draft_candidate_with_drift_says_so() -> None:
+    view = _flow(
+        _Job("deployed"),
+        liveness=DeploymentLivenessReport(DeploymentLiveness.AWAITING_RELEASE),
+        candidate=CandidateResult(
+            CandidateOutcome.CREATED,
+            release=_Release("inspection-v1.0.11", ReleaseStatus.DRAFT),
+            rules_drift=("conf_thres",),
+        ),
+    )
+
+    assert "規則和目前產線不同" in view.steps[3].summary
+    assert "conf_thres" in view.steps[3].summary

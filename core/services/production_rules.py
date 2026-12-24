@@ -20,6 +20,7 @@ from typing import Any
 
 import yaml
 
+from core.services.inspection_release_models import InspectionRelease
 from core.services.inspection_release_store import InspectionReleaseStore
 from core.services.model_version_registry import restore_station_local_fields
 from core.station_data import inspection_releases_dir
@@ -49,6 +50,54 @@ class ProductionRules:
         return {"source": self.source, "sha256": self.sha256, "config": self.config}
 
 
+@dataclass(frozen=True)
+class LineConfig:
+    """The model config a product/area runs on the line, before schema normalisation.
+
+    ``release`` and ``snapshot_path`` are set when an active inspection release
+    pins the config; ``live_path`` is the station's own ``config.yaml`` either
+    way, and may not exist when a release stands alone.
+    """
+
+    config: dict[str, Any]
+    live_path: Path
+    release: InspectionRelease | None
+    snapshot_path: Path | None
+
+
+def resolve_line_config(
+    *,
+    models_dir: Path,
+    station_data_dir: Path,
+    product: str,
+    area: str,
+    inference_type: str = "yolo",
+) -> LineConfig | None:
+    """Resolve what the line runs for ``product``/``area``; ``None`` for a product never deployed.
+
+    With an active release: its pinned snapshot with the station-local fields
+    put back from the live ``config.yaml`` (as ``ModelManager`` composes it).
+    Without one: the live ``config.yaml``.
+
+    Raises:
+        InspectionReleaseError: the active release fails its own verification.
+            Falling back to ``config.yaml`` would show or hand over rules the
+            line is not running.
+        ValueError: a config is not valid YAML or not a mapping.
+    """
+    live_path = Path(models_dir) / product / area / inference_type / "config.yaml"
+    live = _load_mapping(live_path) if live_path.is_file() else None
+    release = _active_release(Path(station_data_dir), product, area, inference_type)
+    if release is None:
+        if live is None:
+            return None
+        return LineConfig(config=live, live_path=live_path, release=None, snapshot_path=None)
+    snapshot_path = Path(release.model_config_overrides()[inference_type]).resolve()
+    snapshot = _load_mapping(snapshot_path)
+    config = restore_station_local_fields(snapshot, live) if live is not None else snapshot
+    return LineConfig(config=config, live_path=live_path, release=release, snapshot_path=snapshot_path)
+
+
 def resolve_production_rules(
     *,
     models_dir: Path,
@@ -65,23 +114,23 @@ def resolve_production_rules(
         ValueError: a config is not valid YAML, not a mapping, or holds a value
             JSON cannot carry (for example an unquoted date).
     """
-    live_path = Path(models_dir) / product / area / "yolo" / "config.yaml"
-    live = _load_mapping(live_path) if live_path.is_file() else None
-    release = _active_release(Path(station_data_dir), product, area)
-    if release is None:
-        if live is None:
-            return None
-        return _rules(live, LIVE_CONFIG_SOURCE)
-    snapshot = _load_mapping(release.model_config_overrides()["yolo"])
-    config = restore_station_local_fields(snapshot, live) if live is not None else snapshot
-    return _rules(config, f"release:{release.display_version}/{release.release_id}")
+    line = resolve_line_config(
+        models_dir=models_dir, station_data_dir=station_data_dir, product=product, area=area
+    )
+    if line is None:
+        return None
+    if line.release is None:
+        return _rules(line.config, LIVE_CONFIG_SOURCE)
+    return _rules(line.config, f"release:{line.release.display_version}/{line.release.release_id}")
 
 
-def _active_release(station_data_dir: Path, product: str, area: str) -> Any:
+def _active_release(
+    station_data_dir: Path, product: str, area: str, inference_type: str
+) -> InspectionRelease | None:
     releases_root = inspection_releases_dir(station_data_dir)
     if not releases_root.is_dir():
         return None
-    return InspectionReleaseStore(releases_root).resolve_active(product, area, "yolo")
+    return InspectionReleaseStore(releases_root).resolve_active(product, area, inference_type)
 
 
 def _load_mapping(path: Path) -> dict[str, Any]:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -217,45 +217,74 @@ def update_model_config(
     sanitized = _sanitize_changes(changes)
 
     def apply_changes(data: dict[str, Any]) -> None:
-        expected_items = sanitized.pop("expected_items", None)
-        position_changes = {
-            key: sanitized.pop(key)
-            for key in list(sanitized.keys())
-            if key.startswith("position_") or key in {"missing_slot_check_enabled"}
-        }
-        count_check_strict = sanitized.pop("count_check_strict", None)
-        duplicate_filter_changes = {
-            key: sanitized.pop(key)
-            for key in list(sanitized.keys())
-            if key.startswith("duplicate_filter_")
-        }
-        for key, value in sanitized.items():
-            if value is None:
-                data.pop(key, None)
-            else:
-                data[key] = value
-
-        if expected_items is not None:
-            nested = data.get("expected_items")
-            if not isinstance(nested, dict):
-                nested = {}
-            product_map = nested.get(product)
-            if not isinstance(product_map, dict):
-                product_map = {}
-            product_map[area] = expected_items
-            nested[product] = product_map
-            data["expected_items"] = nested
-
-        if position_changes:
-            _apply_position_changes(data, product, area, position_changes)
-
-        if count_check_strict is not None:
-            _apply_count_check_strict(data, count_check_strict)
-
-        if duplicate_filter_changes:
-            _apply_duplicate_filter_changes(data, duplicate_filter_changes)
+        _apply_sanitized_changes(data, dict(sanitized), product=product, area=area)
 
     return _mutate_model_config(config_path, apply_changes)
+
+
+def apply_model_config_changes(
+    data: dict[str, Any],
+    changes: Mapping[str, Any],
+    *,
+    product: str,
+    area: str,
+) -> None:
+    """Validate ``changes`` and apply them to ``data`` in place.
+
+    The same edit rules ``update_model_config`` applies to a file, for a
+    mapping that is not a live config -- an inspection release's snapshot
+    copied for a parameter candidate.
+
+    Raises:
+        ModelConfigEditError: If values have invalid types/ranges.
+    """
+    _apply_sanitized_changes(data, _sanitize_changes(dict(changes)), product=product, area=area)
+
+
+def _apply_sanitized_changes(
+    data: dict[str, Any],
+    sanitized: dict[str, Any],
+    *,
+    product: str,
+    area: str,
+) -> None:
+    expected_items = sanitized.pop("expected_items", None)
+    position_changes = {
+        key: sanitized.pop(key)
+        for key in list(sanitized.keys())
+        if key.startswith("position_") or key in {"missing_slot_check_enabled"}
+    }
+    count_check_strict = sanitized.pop("count_check_strict", None)
+    duplicate_filter_changes = {
+        key: sanitized.pop(key)
+        for key in list(sanitized.keys())
+        if key.startswith("duplicate_filter_")
+    }
+    for key, value in sanitized.items():
+        if value is None:
+            data.pop(key, None)
+        else:
+            data[key] = value
+
+    if expected_items is not None:
+        nested = data.get("expected_items")
+        if not isinstance(nested, dict):
+            nested = {}
+        product_map = nested.get(product)
+        if not isinstance(product_map, dict):
+            product_map = {}
+        product_map[area] = expected_items
+        nested[product] = product_map
+        data["expected_items"] = nested
+
+    if position_changes:
+        _apply_position_changes(data, product, area, position_changes)
+
+    if count_check_strict is not None:
+        _apply_count_check_strict(data, count_check_strict)
+
+    if duplicate_filter_changes:
+        _apply_duplicate_filter_changes(data, duplicate_filter_changes)
 
 
 def save_calibration_settings(

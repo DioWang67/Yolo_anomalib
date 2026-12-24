@@ -30,6 +30,30 @@ from app.gui import theme
 from app.gui.dialog_geometry import configure_responsive_dialog
 from app.gui.i18n import normalize_language
 from core.services.model_config_editor import load_model_config
+from core.services.model_parameter_service import ParameterView
+
+#: Fields grouped so an edit to one sends the whole group, as the dialog always did.
+_EDIT_GROUPS: tuple[frozenset[str], ...] = (
+    frozenset(
+        {
+            "position_check_enabled",
+            "position_mode",
+            "position_tolerance",
+            "position_tolerance_unit",
+            "position_alignment_enabled",
+            "missing_slot_check_enabled",
+        }
+    ),
+    frozenset(
+        {
+            "duplicate_filter_enabled",
+            "duplicate_filter_mode",
+            "duplicate_filter_iou_threshold",
+            "duplicate_filter_center_distance_ratio_max",
+            "duplicate_filter_area_similarity_min",
+        }
+    ),
+)
 
 
 class ModelConfigDialog(QDialog):
@@ -41,17 +65,29 @@ class ModelConfigDialog(QDialog):
         product: str,
         area: str,
         inference_type: str,
-        config_path: Path,
+        config_path: Path | None = None,
+        view: ParameterView | None = None,
         language: str = "en",
         parent=None,
     ) -> None:
         super().__init__(parent)
+        if view is None:
+            if config_path is None:
+                raise ValueError("ModelConfigDialog needs a view or a config_path")
+            view = ParameterView(
+                values=load_model_config(config_path),
+                live_config_path=config_path,
+                release=None,
+                snapshot_path=None,
+                editable=True,
+            )
         self.product = product
         self.area = area
         self.inference_type = inference_type
-        self.config_path = config_path
+        self.view = view
+        self.config_path = view.live_config_path
         self.language = normalize_language(language)
-        self._config = load_model_config(config_path)
+        self._config = dict(view.values)
         self.setWindowTitle(
             f"{self._l('Inspection Parameter Settings', '檢測參數設定')}｜"
             f"{product} / {area} / {inference_type}"
@@ -64,6 +100,8 @@ class ModelConfigDialog(QDialog):
         )
         self._build_ui()
         self._load_values()
+        self._apply_edit_mode()
+        self._initial_changes = self.changes()
 
     def _l(self, en: str, zh: str) -> str:
         """Return local dialog text for the active language."""
@@ -77,7 +115,6 @@ class ModelConfigDialog(QDialog):
             "conf_thres": self.conf_spin.value(),
             "iou_thres": self.iou_spin.value(),
             "imgsz": [self.imgsz_w_spin.value(), self.imgsz_h_spin.value()],
-            "timeout": self.timeout_spin.value(),
             "output_dir": self.output_dir_edit.text().strip(),
             "enable_yolo": self.enable_yolo_chk.isChecked(),
             "enable_anomalib": self.enable_anomalib_chk.isChecked(),
@@ -110,6 +147,88 @@ class ModelConfigDialog(QDialog):
             "expected_items": self.expected_items_edit.toPlainText(),
         }
 
+    def edited_changes(self) -> dict[str, Any]:
+        """Return only what the user changed since the dialog opened.
+
+        Saving untouched values would write defaults into configs that never
+        had them and, with an active release, create a candidate for nothing.
+        A position or duplicate-filter edit sends its whole group, which is
+        how those settings have always been written.
+        """
+        current = self.changes()
+        edited = {
+            key: value
+            for key, value in current.items()
+            if value != self._initial_changes.get(key)
+        }
+        for group in _EDIT_GROUPS:
+            if group & edited.keys():
+                edited.update({key: current[key] for key in group if key in current})
+        return edited
+
+    def _impact_text(self) -> str:
+        release = self.view.release
+        if not self.view.editable:
+            return self._l(
+                "This inspection type runs an active release; values are shown "
+                "read-only here. Change them with the release tools.",
+                "這個檢測類型有生效中的發版，這裡只能查看。參數請用發版工具修改。",
+            )
+        if release is not None:
+            version = release.display_version
+            return self._l(
+                f"The line runs release {version}. Saving and output settings take "
+                "effect when saved; other parameters create a release candidate that "
+                "takes effect only after acceptance and activation. Model weights, "
+                "color model, color checker and input size follow the release and "
+                "cannot be changed here.",
+                f"這個產品的產線目前使用發版 {version}。存檔開關與輸出資料夾存檔後立即生效；"
+                "其他參數存檔後會建立候選發版，驗收並上線後才生效。模型權重、顏色模型、"
+                "顏色檢查器與輸入尺寸跟著發版，這裡不能改。",
+            )
+        return self._l(
+            "Production impact: saving directly updates the active inspection "
+            "parameters. The next inspection will use the new values.",
+            "正式檢測影響：儲存後會直接更新目前檢測參數，下一次檢測將使用新值。",
+        )
+
+    def _source_text(self) -> str:
+        release = self.view.release
+        if release is None:
+            return f"{self._l('Settings source', '設定來源')}：{self.config_path}"
+        return self._l(
+            f"Settings source: release {release.display_version} "
+            f"({release.release_id}) + station settings {self.config_path}",
+            f"設定來源：發版 {release.display_version}（{release.release_id}）"
+            f"＋站點設定 {self.config_path}",
+        )
+
+    def _apply_edit_mode(self) -> None:
+        """Lock what this page may not change for the view it shows."""
+        save_button = self._buttons.button(QDialogButtonBox.Save)
+        if not self.view.editable:
+            self._content.setEnabled(False)
+            save_button.setEnabled(False)
+            return
+        if self.view.release is None:
+            return
+        for widget in (
+            self.weights_edit,
+            self._browse_weights_btn,
+            self.color_model_edit,
+            self._browse_color_btn,
+            self.color_checker_combo,
+            self.imgsz_w_spin,
+            self.imgsz_h_spin,
+        ):
+            widget.setEnabled(False)
+        save_button.setText(
+            self._l(
+                "Save (rule changes create a release candidate)",
+                "儲存（規則參數會建立候選發版）",
+            )
+        )
+
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
 
@@ -117,6 +236,7 @@ class ModelConfigDialog(QDialog):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.NoFrame)
         content = QWidget()
+        self._content = content
         content_layout = QVBoxLayout(content)
 
         scope_label = QLabel(
@@ -126,13 +246,7 @@ class ModelConfigDialog(QDialog):
         scope_label.setStyleSheet(f"font-size:11pt;font-weight:600;color:{theme.TEXT};")
         content_layout.addWidget(scope_label)
 
-        impact_label = QLabel(
-            self._l(
-                "Production impact: saving directly updates the active inspection "
-                "parameters. The next inspection will use the new values.",
-                "正式檢測影響：儲存後會直接更新目前檢測參數，下一次檢測將使用新值。",
-            )
-        )
+        impact_label = QLabel(self._impact_text())
         impact_label.setWordWrap(True)
         impact_label.setStyleSheet(
             f"background:{theme.WARN.soft};color:{theme.WARN.on_soft};border:1px solid {theme.WARN.border};"
@@ -140,9 +254,9 @@ class ModelConfigDialog(QDialog):
         )
         content_layout.addWidget(impact_label)
 
-        content_layout.addWidget(
-            QLabel(f"{self._l('Settings source', '設定來源')}：{self.config_path}")
-        )
+        source_label = QLabel(self._source_text())
+        source_label.setWordWrap(True)
+        content_layout.addWidget(source_label)
 
         model_group = QGroupBox(self._l("Inference Model", "推論模型"))
         model_form = QFormLayout(model_group)
@@ -152,6 +266,7 @@ class ModelConfigDialog(QDialog):
         browse_weights_btn = QPushButton(self._l("Browse", "選擇"))
         browse_weights_btn.clicked.connect(self._browse_weights)
         weights_row.addWidget(browse_weights_btn)
+        self._browse_weights_btn = browse_weights_btn
         model_form.addRow(self._l("Model weights", "模型權重"), weights_row)
 
         self.device_combo = QComboBox()
@@ -177,13 +292,6 @@ class ModelConfigDialog(QDialog):
         imgsz_row.addWidget(QLabel("x"))
         imgsz_row.addWidget(self.imgsz_h_spin)
         model_form.addRow(self._l("Input size (imgsz)", "模型輸入尺寸（imgsz）"), imgsz_row)
-
-        self.timeout_spin = QSpinBox()
-        self.timeout_spin.setRange(0, 3600)
-        model_form.addRow(
-            self._l("Inference timeout (seconds)", "推論逾時時間（秒）"),
-            self.timeout_spin,
-        )
         content_layout.addWidget(model_group)
 
         behavior_group = QGroupBox(
@@ -203,6 +311,7 @@ class ModelConfigDialog(QDialog):
         browse_color_btn = QPushButton(self._l("Browse", "選擇"))
         browse_color_btn.clicked.connect(self._browse_color_model)
         color_row.addWidget(browse_color_btn)
+        self._browse_color_btn = browse_color_btn
         behavior_form.addRow(self._l("Color model", "顏色模型"), color_row)
 
         self.color_checker_combo = QComboBox()
@@ -374,6 +483,7 @@ class ModelConfigDialog(QDialog):
         layout.addWidget(scroll, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        self._buttons = buttons
         buttons.button(QDialogButtonBox.Save).setText(
             self._l(
                 "Apply to Active Inspection",
@@ -387,19 +497,29 @@ class ModelConfigDialog(QDialog):
 
     def _confirm_active_update(self) -> None:
         """Require explicit confirmation before changing production parameters."""
+        if self.view.release is not None:
+            message = self._l(
+                "Rule parameters do not change the line directly: a release "
+                "candidate is created and takes effect only after acceptance and "
+                "activation. Saving and output settings take effect at once. Continue?",
+                "規則參數不會直接改產線：會建立候選發版，驗收並上線後才生效。"
+                "存檔開關與輸出資料夾會立即生效。是否繼續？",
+            )
+        else:
+            message = self._l(
+                "This changes the active inspection parameters directly. The next "
+                "inspection will use the new values. A backup will be created, but "
+                "this action does not run combination acceptance. Continue?",
+                "此操作會直接修改目前正式檢測參數，下一次檢測將使用新值。"
+                "系統會建立備份，但不會自動執行組合驗收。是否繼續？",
+            )
         answer = QMessageBox.warning(
             self,
             self._l(
                 "Confirm Active Inspection Update",
                 "確認更新正式檢測參數",
             ),
-            self._l(
-                "This changes the active inspection parameters directly. The next "
-                "inspection will use the new values. A backup will be created, but "
-                "this action does not run combination acceptance. Continue?",
-                "此操作會直接修改目前正式檢測參數，下一次檢測將使用新值。"
-                "系統會建立備份，但不會自動執行組合驗收。是否繼續？",
-            ),
+            message,
             QMessageBox.Save | QMessageBox.Cancel,
             QMessageBox.Cancel,
         )
@@ -416,12 +536,14 @@ class ModelConfigDialog(QDialog):
         if isinstance(imgsz, (list, tuple)) and len(imgsz) == 2:
             self.imgsz_w_spin.setValue(int(imgsz[0]))
             self.imgsz_h_spin.setValue(int(imgsz[1]))
-        self.timeout_spin.setValue(int(cfg.get("timeout", 2) or 0))
         self.output_dir_edit.setText(str(cfg.get("output_dir", "Result")))
         self.enable_yolo_chk.setChecked(bool(cfg.get("enable_yolo", True)))
         self.enable_anomalib_chk.setChecked(bool(cfg.get("enable_anomalib", False)))
         self.enable_color_chk.setChecked(bool(cfg.get("enable_color_check", False)))
-        self.color_model_edit.setText(str(cfg.get("color_model_path", "") or ""))
+        self.color_model_edit.setText(self._color_model_text(cfg))
+        # Show the start (which component) rather than the end of a long path.
+        self.color_model_edit.setCursorPosition(0)
+        self.color_model_edit.setToolTip(self.color_model_edit.text())
         self.color_checker_combo.setCurrentText(
             str(cfg.get("color_checker_type", "color_qc") or "color_qc")
         )
@@ -491,6 +613,19 @@ class ModelConfigDialog(QDialog):
                 if isinstance(area_values, list):
                     values = [str(item) for item in area_values]
         self.expected_items_edit.setPlainText("\n".join(values))
+
+    def _color_model_text(self, cfg: dict[str, Any]) -> str:
+        """The colour model the line uses: a release's colour component overrides the snapshot's path."""
+        release = self.view.release
+        component = release.component_for_role("color_check") if release is not None else None
+        if component is None:
+            return str(cfg.get("color_model_path", "") or "")
+        override = release.color_model_override()
+        location = f"：{override}" if override is not None else ""
+        return self._l(
+            f"Release colour component {component.version}{location}",
+            f"發版顏色元件 {component.version}{location}",
+        )
 
     def _position_area_config(self) -> dict[str, Any]:
         position_cfg = self._config.get("position_config", {})

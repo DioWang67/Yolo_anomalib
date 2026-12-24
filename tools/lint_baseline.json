@@ -96,7 +96,7 @@
    "BLE001": 3
   },
   "app/gui/main_window.py": {
-   "BLE001": 14,
+   "BLE001": 13,
    "C901": 5,
    "PLR0912": 1,
    "PLR0915": 3
@@ -318,8 +318,8 @@
   },
   "core/services/model_manager.py": {
    "BLE001": 3,
-   "C901": 2,
-   "PLR0912": 2,
+   "C901": 1,
+   "PLR0912": 1,
    "PLR0915": 1,
    "S110": 1
   },
