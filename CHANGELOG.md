@@ -7,9 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Engineering-page parameters now take effect where the screen says they do
-(GAP-07 and the release override behind it). Inference only; Yolo11_auto_train
-and the operator handoff (schema 7) are unchanged. Planned as 2.5.0 (MINOR).
+## [2.5.0] - 2026-12-24
+
+MINOR on 2.4.0, cut the day #116 merged; it also carries the go-live checklist
+docs (#115). Engineering-page parameters now take effect where the screen says
+they do (GAP-07 and the release override behind it). Inference only;
+Yolo11_auto_train stays 0.8.0 and the operator handoff (schema 7) is unchanged.
 
 ### Added
 - Rule edits on a product with an active inspection release become a DRAFT
