@@ -342,7 +342,7 @@ typing-extensions==4.12.2
     #   yolo11-inference (pyproject.toml)
 typing-inspection==0.4.2
     # via pydantic
-tzdata==2025.3
+tzdata==2026.6
     # via pandas
 ultralytics==8.3.253
     # via yolo11-inference (pyproject.toml)
