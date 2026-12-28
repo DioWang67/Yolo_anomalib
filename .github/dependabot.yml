@@ -24,7 +24,12 @@ updates:
         patterns: ["*"]
         # Majors arrive one per PR so a breaking release can't hide in the group.
         update-types: ["minor", "patch"]
-    open-pull-requests-limit: 5
+    # Version updates are off: numpy is pinned at 1.26.4 with the ML stack, and
+    # the weekly group kept asking for packages that need numpy 2 (imagecodecs,
+    # pandas 3), so it could never install (#108, #110, closed 2026-12-24).
+    # Security updates are not bound by this limit and still open PRs. Regular
+    # upgrades move with the numpy 2 / ML-stack upgrade.
+    open-pull-requests-limit: 0
     # Coupled to anomalib 2.7.0 on torch 2.13.0 (upgraded together 2026-10).
     # Moving any of these is a station-validated upgrade, not a bot PR; their
     # alerts stay visible.

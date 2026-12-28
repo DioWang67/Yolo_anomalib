@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Dependency pins from Dependabot, merged 2026-12-24 with no code change:
+  - flatbuffers 25.12.19 → 26.12.11 (#111). A dependency of onnxruntime, used
+    only by its quantization and ORT-format tools; inference does not import it.
+  - tifffile 2025.12.20 → 2026.3.3 (#112). A dependency of anomalib and
+    scikit-image for TIFF files; the station reads no TIFF.
+  - requirements-dev: the wheel lower bound moves from 0.40.0 to 0.48.0 (#109).
+
+  The station environment is not rebuilt; the new pins reach it when
+  `yolo_infer_py311` is rebuilt from the lockfile.
+- `.github/dependabot.yml`: pip version updates are off
+  (`open-pull-requests-limit: 0`); security updates still open PRs. numpy is
+  pinned at 1.26.4 with the ML stack, and the weekly group kept asking for
+  packages that need numpy 2, so it could never install (#108: imagecodecs in a
+  54-package group; #110: pandas 3; both closed). Regular upgrades move with
+  the numpy 2 / ML-stack upgrade.
+
 ## [2.5.0] - 2026-12-24
 
 MINOR on 2.4.0, cut the day #116 merged; it also carries the go-live checklist
