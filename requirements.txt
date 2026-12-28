@@ -237,7 +237,7 @@ pytorch-lightning==2.6.6
     # via
     #   lightning
     #   yolo11-inference (pyproject.toml)
-pytz==2025.2
+pytz==2026.6
     # via pandas
 pyyaml==6.0.2
     # via
