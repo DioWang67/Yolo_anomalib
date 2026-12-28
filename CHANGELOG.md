@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   54-package group; #110: pandas 3; both closed). Regular upgrades move with
   the numpy 2 / ML-stack upgrade.
 
+### Removed
+- `.gemini/`: six AI-written review and documentation reports from 2026-01-07.
+  Nothing links to them and they describe the code as it was then; the current
+  references are `docs/` and `CLAUDE.md`. They stay in git history (`44eea10`).
+
 ## [2.5.0] - 2026-12-24
 
 MINOR on 2.4.0, cut the day #116 merged; it also carries the go-live checklist
