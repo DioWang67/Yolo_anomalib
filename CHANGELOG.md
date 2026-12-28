@@ -24,6 +24,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   54-package group; #110: pandas 3; both closed). Regular upgrades move with
   the numpy 2 / ML-stack upgrade.
 
+### Documentation
+- Correct the earlier Cable1/A PatchCore result (AUROC 0.983-0.987, "separates
+  the boards"). Those tests were split by image, with the same boards in
+  training and test, so the model was largely recognising boards it had not
+  seen. An offline check on 2026-12-28 with the same setup (whole frame,
+  resnet18 layer2+layer3) gives 0.94-0.97 for swapped wires against good boards
+  it was trained on, but a mean of 0.75 against good boards it was not (four
+  boards held out in turn, 0.43-1.00). The entries that quote it are marked,
+  and both RevisionNotes carry a correction row; the evidence recorded at the
+  time is left as it was. No such model is deployed and no code changes.
+
 ### Removed
 - `.gemini/`: six AI-written review and documentation reports from 2026-01-07.
   Nothing links to them and they describe the code as it was then; the current
@@ -497,7 +508,8 @@ change has been run on the production line yet.
 - The RevisionNote records Yolo11_auto_train 0.6.0, which ships the pretrained
   resnet18 so PatchCore trains offline, and the Cable1/A sandbox results: the
   offline-trained PatchCore separates the labelled 2026-07-29 set (AUROC
-  0.987) but flags 33 of 36 recent normal frames, so its validation row is
+  0.987; corrected 2026-12-28: split by image, so optimistic, see
+  `[Unreleased]`) but flags 33 of 36 recent normal frames, so its validation row is
   marked BLOCKED until frames from several days after the 12-01 line-start
   calibration are available.
 
@@ -505,7 +517,8 @@ change has been run on the production line yet.
 
 PATCH on 2.0.1. An Anomalib model trained from a pretrained backbone now loads
 on an offline station. This removes the station-side obstacle to the PatchCore
-model that separated Cable1/A boards in the 2026-12-02 sandbox; no such model
+model that separated Cable1/A boards in the 2026-12-02 sandbox (corrected
+2026-12-28: split by image, so optimistic, see `[Unreleased]`); no such model
 is deployed yet.
 
 ### Fixed
