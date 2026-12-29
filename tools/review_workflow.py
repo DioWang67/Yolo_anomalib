@@ -162,6 +162,8 @@ CORRECTION_LABELS = frozenset(
     {"false_positive", "false_negative", "wrong_box", "wrong_class"}
 )
 COLOR_LABELS = frozenset({"color_confirmed_ng", "color_false_reject"})
+# A bad board the AI was right about: nothing failed, so there is no reason why.
+AI_RIGHT_NG_LABELS = frozenset({"confirmed_ng", "color_confirmed_ng"})
 POSITION_LABELS = frozenset({"position_false_reject"})
 EXCLUDED_LABELS = frozenset({"image_quality_issue"})
 PROCESSING_JOB_STATES = frozenset(
@@ -341,7 +343,7 @@ def validate_record_consistency(
                 blocking=False,
             )
         )
-    if outcome == "fail" and not category:
+    if outcome == "fail" and not category and label not in AI_RIGHT_NG_LABELS:
         issues.append(
             WorkflowViolation(
                 code="fail_without_category",

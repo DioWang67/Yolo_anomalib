@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+import os
+import socket
 import time
 from pathlib import Path
 
+import pytest
 from PyQt5.QtWidgets import QDialog, QMessageBox
 
 from app.gui.model_update_status_dialog import (
@@ -731,3 +734,63 @@ def test_an_older_job_that_still_owns_the_station_weights_speaks_for_the_line(tm
         for row in range(dialog.table.rowCount())
     }
     assert table_states == {"job-owner": "已部署，尚未上線", "job-later": "部署完成"}
+
+
+def _worker_reports(data_root: Path, job_id: str, *, minute: int, **values) -> None:
+    """The training side rewrites the job's status."""
+    status = data_root / ".operator_handoff" / "jobs" / job_id / "status.json"
+    payload = json.loads(status.read_text(encoding="utf-8"))
+    payload.update({"updated_at": f"2026-07-15T10:{minute:02d}:00+08:00", **values})
+    status.write_text(json.dumps(payload), encoding="utf-8")
+
+
+@pytest.fixture()
+def paused_job(tmp_path, qtbot, monkeypatch):
+    """The progress page on a job paused with two images left to label."""
+    data_root = tmp_path / "data"
+    _write_job(data_root, "job-paused", state="cancelled", status_values={"pending_count": 2})
+    launches = []
+    monkeypatch.setattr(
+        "app.gui.model_update_status_dialog.launch_retraining_worker",
+        _record_launch(launches),
+    )
+    monkeypatch.setattr(
+        "app.gui.model_update_status_dialog.WorkerOutputReader", _StubOutputReader
+    )
+    dialog = ModelUpdateStatusDialog(data_root=data_root, language="zh_TW")
+    qtbot.addWidget(dialog)
+    return dialog, data_root, launches
+
+
+def test_a_job_paused_again_can_be_resumed_again_from_the_same_page(paused_job) -> None:
+    """The page stays open for hours, and labelling may take several sittings."""
+    dialog, data_root, launches = paused_job
+    dialog.resume_button.click()
+    dialog.refresh_jobs()
+    assert dialog.resume_button.isEnabled() is False, "the worker is still starting"
+
+    _worker_reports(data_root, "job-paused", minute=20, state="cancelled")
+    dialog.refresh_jobs()
+
+    assert dialog.resume_button.isEnabled() is True
+    dialog.resume_button.click()
+    assert len(launches) == 2
+
+
+def test_a_resumed_job_can_be_stopped_again_from_the_same_page(paused_job) -> None:
+    dialog, data_root, _launches = paused_job
+    dialog._cancel_requested_job_ids.add("job-paused")
+    dialog.resume_button.click()
+
+    _worker_reports(
+        data_root,
+        "job-paused",
+        minute=20,
+        state="waiting_annotation",
+        training_process_id=os.getpid(),
+        training_process_host=socket.gethostname(),
+    )
+    dialog.refresh_jobs()
+
+    assert dialog.cancel_button.isEnabled() is True
+    assert dialog.cancel_button.text() == "安全停止補訓"

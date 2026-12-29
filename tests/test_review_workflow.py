@@ -382,3 +382,21 @@ def test_existing_legal_routing_result_is_unchanged(label):
     mapped = map_review_action_to_legacy_fields(label)
 
     assert action_route(mapped) == mapped["action_route"]
+
+
+@pytest.mark.parametrize(
+    ("label", "route", "needs_reason"),
+    [
+        ("confirmed_ng", "yolo", False),
+        ("color_confirmed_ng", "color", False),
+        ("false_negative", "yolo", True),
+        ("wrong_box", "yolo", True),
+    ],
+)
+def test_a_fail_needs_a_reason_only_where_the_ai_was_wrong(label, route, needs_reason):
+    record = _reviewed(
+        **map_review_action_to_legacy_fields(label, review_outcome="fail"),
+    )
+
+    assert record["action_route"] == route
+    assert ("fail_without_category" in _codes(record)) is needs_reason

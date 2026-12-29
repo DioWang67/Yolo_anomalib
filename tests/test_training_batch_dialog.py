@@ -1,5 +1,7 @@
+import json
 from unittest.mock import MagicMock
 
+import pytest
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QDialog, QLabel, QScrollArea
 
@@ -54,6 +56,51 @@ def test_batch_overview_restores_selection_and_counts(qtbot):
     assert "已選擇 1 張" in dialog.summary_label.text()
     assert "已排除 1 張" in dialog.summary_label.text()
     assert "暫不送訓 1 張" in dialog.summary_label.text()
+
+
+def _confirmed_case(tmp_path, boxes):
+    """A confirmed NG case of a product that carries two parts."""
+    settings = tmp_path / "case_config_snapshot.json"
+    settings.write_text(
+        json.dumps({"config": {"expected_items": {"Cable1": {"A": ["Red", "Green"]}}}}),
+        encoding="utf-8",
+    )
+    return {
+        "product": "Cable1",
+        "area": "A",
+        "review_label": "confirmed_ng",
+        "training_selected": "1",
+        "config_snapshot_path": str(settings),
+        "class_names_json": '["Green","Red"]',
+        "detections_json": json.dumps(
+            [
+                {
+                    "class_id": index,
+                    "confidence": 0.9,
+                    "bbox": [10 + 40 * index, 10, 30 + 40 * index, 50],
+                    "image_width": 100,
+                    "image_height": 100,
+                }
+                for index in range(boxes)
+            ]
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    ("boxes", "category", "warned"), [(2, "direct", False), (1, "annotation", True)]
+)
+def test_a_confirmed_case_with_a_box_missing_needs_annotation(
+    qtbot, tmp_path, boxes, category, warned
+):
+    dialog = TrainingBatchDialog(
+        [(0, _confirmed_case(tmp_path, boxes))], language="zh_TW", queue_mode=True
+    )
+    qtbot.addWidget(dialog)
+
+    item = dialog.thumbnail_list.item(0)
+    assert item.data(CATEGORY_ROLE) == category
+    assert ("框數和產品設定不同" in item.text()) is warned
 
 
 def test_queue_guidance_is_available_as_hover_help(qtbot):

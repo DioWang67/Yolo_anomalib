@@ -28,6 +28,7 @@ from tools.export_review_dataset import (
     DeduplicationAuditRecord,
     ExportedReviewItem,
     load_approved_annotation_selections,
+    needs_label_count_review,
     normalized_label_sha256,
     prepare_ready_review_item,
     select_canonical_ready_items,
@@ -340,6 +341,13 @@ class DatasetPreparationService:
             else:
                 if row.get("review_label", "").strip() == "confirmed_ng":
                     self._validate_snapshot_contract(row, record.sample_id)
+                if needs_label_count_review(row):
+                    raise DatasetPreparationError(
+                        DatasetPreparationErrorCode.REANNOTATION_REQUIRED,
+                        f"{record.sample_id}：框數和產品設定不同。"
+                        "請在資料複核按「要修正」，原因選「框的位置或數量錯誤」，補標後再準備資料。",
+                        sample_id=record.sample_id,
+                    )
                 item, reason = prepare_ready_review_item(
                     row,
                     row_index=record.source_index + 1,

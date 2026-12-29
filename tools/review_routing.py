@@ -171,18 +171,24 @@ def action_route(row: Mapping[str, Any]) -> str:
 
 
 def has_color_failure(row: Mapping[str, Any]) -> bool:
-    """Return whether the saved inference failed at least one color check."""
+    """Return whether the board failed the color check of the saved inspection.
+
+    The verdict of the inspection decides. When it drops a duplicate box it
+    passes the board's colors again but keeps the failed item as evidence, so
+    items and their count only speak for records without a verdict.
+    """
     reasons = _decision_reasons(row)
     if "COLOR_MISMATCH" in reasons:
         return True
+    result = color_result(row)
+    verdict = result.get("is_ok")
+    if isinstance(verdict, bool):
+        return not verdict
     try:
         if int(str(row.get("color_failure_count") or "0")) > 0:
             return True
     except ValueError:
         pass
-    result = color_result(row)
-    if result.get("is_ok") is False:
-        return True
     items = result.get("items")
     return isinstance(items, list) and any(
         isinstance(item, dict) and item.get("is_ok") is False for item in items

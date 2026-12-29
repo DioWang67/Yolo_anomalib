@@ -1,3 +1,4 @@
+import pytest
 from PyQt5 import sip
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QImage
@@ -9,8 +10,10 @@ from app.gui.review_workspace import (
     ReviewThumbnailPanel,
     build_review_details,
     build_review_list_item,
+    describe_review_plan,
     is_text_input_focus,
 )
+from tools.review_action_planner import plan_confirm_ng, plan_fail
 
 
 def _reviewed_record(**overrides):
@@ -139,3 +142,38 @@ def test_text_focus_guard_only_matches_editing_widgets(qtbot):
     assert is_text_input_focus(line)
     assert is_text_input_focus(combo)
     assert not is_text_input_focus(plain)
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (lambda r: plan_fail(r, category="wrong_box"), ("不良", "框的位置或數量不對", "修正框")),
+        (lambda r: plan_fail(r, category="wrong_class"), ("不良", "類別判錯", "修正類別")),
+        (lambda r: plan_fail(r, category="missed_detection"), ("不良", "漏判", "修正框")),
+        (lambda r: plan_fail(r, category="misclassification"), ("正常", "過殺", "修正框")),
+        (lambda r: plan_fail(r, category="lighting_issue"), ("無法判定", "無法判定", "不加入訓練")),
+        (plan_confirm_ng, ("不良", "判對", "直接加入訓練")),
+    ],
+)
+def test_an_answer_is_explained_in_the_operators_words(answer, expected):
+    record = {"status": "FAIL", "detections_json": '[{"bbox":[1,2,3,4]}]'}
+
+    board, ai, next_step = describe_review_plan(
+        answer(record), language="zh_TW"
+    ).splitlines()
+
+    assert expected[0] in board
+    assert expected[1] in ai
+    assert expected[2] in next_step
+
+
+def test_a_color_answer_says_the_image_is_not_used_for_training():
+    record = {
+        "status": "FAIL",
+        "detections_json": '[{"bbox":[1,2,3,4]}]',
+        "decision_reasons": "COLOR_MISMATCH",
+    }
+
+    for plan in (plan_confirm_ng(record), plan_fail(record, category="color_issue")):
+        assert "只用來校正顏色" in describe_review_plan(plan, language="zh_TW")
+        assert "color calibration only" in describe_review_plan(plan, language="en")

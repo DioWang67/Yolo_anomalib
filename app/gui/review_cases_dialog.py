@@ -63,6 +63,7 @@ from app.gui.review_workspace import (
     ReviewThumbnailPanel,
     build_review_details,
     build_review_list_item,
+    describe_review_plan,
     is_text_input_focus,
 )
 from app.gui.training_batch_dialog import (
@@ -108,6 +109,7 @@ from tools.color_feedback import read_color_feedback_progress
 from tools.experimental_color_candidate import ExperimentalColorCandidateService
 from tools.export_review_dataset import (
     export_operator_handoff,
+    needs_label_count_review,
     update_operator_job_status,
 )
 from tools.historical_cleanup import HistoricalCleanupAnalyzer, HistoricalCleanupError
@@ -129,6 +131,8 @@ from tools.retraining_workspaces import (
     mark_retraining_workspace_submitted,
 )
 from tools.review_action_planner import (
+    CONFIRM_NG_AI_PASSED,
+    CONFIRM_NG_NO_BOX,
     DETECTION_PRESENT,
     DETECTION_UNKNOWN,
     SKIP_CONFIRMED_FAILURE,
@@ -137,7 +141,9 @@ from tools.review_action_planner import (
     SKIP_OTHER,
     SKIP_UNJUDGEABLE,
     ReviewActionPlan,
+    confirm_ng_obstacle,
     detection_state,
+    plan_confirm_ng,
     plan_fail,
     plan_pass,
     plan_skip,
@@ -315,7 +321,11 @@ FAILURE_CATEGORY_ACTIONS = (
     ),
 )
 FAILURE_REASON_OPTIONS = (
-    (MISCLASSIFICATION, "誤判／過殺", "Misclassification / false reject"),
+    (
+        MISCLASSIFICATION,
+        "誤判／過殺（板子其實正常）",
+        "False reject (the board is good)",
+    ),
     (MISSED_DETECTION, "漏判／漏檢", "Missed detection"),
     (NEW_DEFECT_TYPE, "新缺陷類型", "New defect type"),
     (WRONG_BOX, "框的位置或數量錯誤", "Wrong box position or count"),
@@ -1439,50 +1449,16 @@ class ReviewCasesDialog(QDialog):
         outcome_row = QGridLayout()
         outcome_row.setHorizontalSpacing(7)
         outcome_row.setVerticalSpacing(7)
-        self.pass_review_button = QPushButton(self._text("PASS", "PASS"))
-        self.fail_review_button = QPushButton(self._text("FAIL", "FAIL"))
-        self.skip_review_button = QPushButton(self._text("略過", "SKIP"))
-        self.pass_review_button.setToolTip(
-            self._text("產品可接受", "Product is acceptable")
-        )
-        self.fail_review_button.setToolTip(
-            self._text(
-                "產品或 AI 結果需修正",
-                "Product or AI result requires correction",
-            )
-        )
-        self.skip_review_button.setToolTip(
-            self._text("不納入本次處理", "Exclude from this review run")
-        )
-        for position, (button, color) in enumerate((
-            (self.pass_review_button, f"{theme.OK.on_soft}"),
-            (self.fail_review_button, f"{theme.NG.fill}"),
-            (self.skip_review_button, f"{theme.NEUTRAL.on_soft}"),
-        )):
-            button.setMinimumHeight(44)
-            button.setStyleSheet(
-                f"QPushButton {{ background:{color};color:white;font-weight:bold;"
-                "border:0;border-radius:5px;padding:8px; }"
-            )
-            if position < 2:
-                outcome_row.addWidget(button, 0, position)
-            else:
-                outcome_row.addWidget(button, 1, 0, 1, 2)
-        self.pass_review_button.clicked.connect(self._save_pass_triage)
-        self.fail_review_button.clicked.connect(
-            lambda: self._show_triage_details("fail")
-        )
-        self.skip_review_button.clicked.connect(
-            lambda: self._show_triage_details("skip")
-        )
+        for position, button in enumerate(self._create_outcome_buttons(padding="6px")):
+            outcome_row.addWidget(button, position // 2, position % 2)
+        outcome_row.setColumnStretch(0, 1)
+        outcome_row.setColumnStretch(1, 1)
         triage_layout.addLayout(outcome_row)
 
         self.fail_details_panel = QFrame()
         fail_layout = QVBoxLayout(self.fail_details_panel)
         fail_layout.setContentsMargins(0, 4, 0, 0)
-        self.fail_reason_combo = QComboBox()
-        for value, zh_label, en_label in FAILURE_REASON_OPTIONS:
-            self.fail_reason_combo.addItem(self._text(zh_label, en_label), value)
+        self.fail_reason_combo = self._create_failure_reason_combo()
         self.custom_failure_note = QLineEdit()
         self.custom_failure_note.setMaxLength(500)
         self.custom_failure_note.setPlaceholderText(
@@ -1496,7 +1472,7 @@ class ReviewCasesDialog(QDialog):
         self.proposed_semantics_label.setStyleSheet(
             f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};padding:6px;"
         )
-        self.save_fail_button = QPushButton(self._text("儲存 FAIL", "Save FAIL"))
+        self.save_fail_button = QPushButton()
         self.save_fail_button.setMinimumHeight(38)
         self.save_fail_button.clicked.connect(self._save_fail_triage)
         self.fail_reason_combo.currentIndexChanged.connect(
@@ -1612,6 +1588,65 @@ class ReviewCasesDialog(QDialog):
         self._update_fail_action_label()
         self.workflow_stack.addWidget(self.classification_page)
 
+    def _create_outcome_buttons(self, *, padding: str) -> tuple[QPushButton, ...]:
+        """Create the four answers; the two layouts only place them differently."""
+        self.pass_review_button = QPushButton(
+            self._text("PASS\n板子正常", "PASS\nBoard is good")
+        )
+        self.confirm_ng_button = QPushButton(
+            self._text("確認 NG\n板子不良，AI 判對", "Confirm NG\nBad board, AI was right")
+        )
+        self.fail_review_button = QPushButton(
+            self._text("要修正\nAI 判錯，或框不對", "Needs a fix\nAI or its boxes are wrong")
+        )
+        self.skip_review_button = QPushButton(
+            self._text("略過\n這張不採用", "SKIP\nDo not use this image")
+        )
+        self.pass_review_button.setToolTip(
+            self._text("產品可接受（快捷鍵 P）", "Product is acceptable (P)")
+        )
+        self.fail_review_button.setToolTip(
+            self._text(
+                "選一個原因，說明 AI 或框哪裡不對（快捷鍵 F）",
+                "Choose what the AI or its boxes got wrong (F)",
+            )
+        )
+        self.skip_review_button.setToolTip(
+            self._text("不納入本次處理（快捷鍵 S）", "Exclude from this review run (S)")
+        )
+        buttons = (
+            (self.pass_review_button, theme.OK.on_soft, self._save_pass_triage),
+            (self.confirm_ng_button, theme.NG.fill, self._save_confirm_ng_triage),
+            (
+                self.fail_review_button,
+                theme.WARN.on_soft,
+                lambda: self._show_triage_details("fail"),
+            ),
+            (
+                self.skip_review_button,
+                theme.NEUTRAL.on_soft,
+                lambda: self._show_triage_details("skip"),
+            ),
+        )
+        for button, color, answer in buttons:
+            button.setMinimumHeight(58)
+            button.setStyleSheet(
+                f"QPushButton {{ background:{color};color:white;font-weight:bold;"
+                f"border:0;border-radius:5px;padding:{padding}; }}"
+                f"QPushButton:disabled {{ background:{theme.DISABLED_FILL};"
+                f"color:{theme.TEXT_MUTED}; }}"
+            )
+            button.clicked.connect(answer)
+        return tuple(button for button, _color, _answer in buttons)
+
+    def _create_failure_reason_combo(self) -> QComboBox:
+        """Offer the reasons with none chosen: a default would be saved unread."""
+        combo = QComboBox()
+        combo.addItem(self._text("請選擇原因…", "Choose a reason…"), "")
+        for value, zh_label, en_label in FAILURE_REASON_OPTIONS:
+            combo.addItem(self._text(zh_label, en_label), value)
+        return combo
+
     def _toggle_review_details(self, expanded: bool) -> None:
         """Show verbose evidence without pushing primary review actions away."""
         self.review_details_panel.setVisible(expanded)
@@ -1693,44 +1728,23 @@ class ReviewCasesDialog(QDialog):
         triage_layout.setContentsMargins(12, 10, 12, 10)
         triage_title = QLabel(
             self._text(
-                "人工檢核：只選 Pass、Fail 或略過",
-                "Manual review: choose Pass, Fail, or Skip",
+                "人工檢核：選 PASS、確認 NG、要修正或略過",
+                "Manual review: choose PASS, Confirm NG, Needs a fix, or Skip",
             )
         )
         triage_title.setStyleSheet(f"font-size:11pt;font-weight:bold;color:{theme.TEXT};")
         triage_layout.addWidget(triage_title)
 
         outcome_row = QHBoxLayout()
-        self.pass_review_button = QPushButton(self._text("PASS", "PASS"))
-        self.fail_review_button = QPushButton(self._text("FAIL", "FAIL"))
-        self.skip_review_button = QPushButton(self._text("略過", "SKIP"))
-        for button, color in (
-            (self.pass_review_button, f"{theme.OK.on_soft}"),
-            (self.fail_review_button, f"{theme.NG.fill}"),
-            (self.skip_review_button, f"{theme.NEUTRAL.on_soft}"),
-        ):
-            button.setMinimumHeight(44)
-            button.setStyleSheet(
-                f"QPushButton {{ background:{color};color:white;font-weight:bold;"
-                "border:0;border-radius:5px;padding:8px 18px; }"
-            )
+        for button in self._create_outcome_buttons(padding="6px 18px"):
             outcome_row.addWidget(button, 1)
-        self.pass_review_button.clicked.connect(self._save_pass_triage)
-        self.fail_review_button.clicked.connect(
-            lambda: self._show_triage_details("fail")
-        )
-        self.skip_review_button.clicked.connect(
-            lambda: self._show_triage_details("skip")
-        )
         triage_layout.addLayout(outcome_row)
 
         self.fail_details_panel = QFrame()
         fail_details = QHBoxLayout(self.fail_details_panel)
         fail_details.setContentsMargins(0, 6, 0, 0)
         fail_details.addWidget(QLabel(self._text("失敗原因", "Failure reason")))
-        self.fail_reason_combo = QComboBox()
-        for value, zh_label, en_label in FAILURE_REASON_OPTIONS:
-            self.fail_reason_combo.addItem(self._text(zh_label, en_label), value)
+        self.fail_reason_combo = self._create_failure_reason_combo()
         self.fail_reason_combo.setMinimumWidth(210)
         fail_details.addWidget(self.fail_reason_combo)
         self.custom_failure_note = QLineEdit()
@@ -1742,9 +1756,7 @@ class ReviewCasesDialog(QDialog):
             )
         )
         fail_details.addWidget(self.custom_failure_note, 1)
-        self.save_fail_button = QPushButton(
-            self._text("儲存並加入 Training Set", "Save and add to Training Set")
-        )
+        self.save_fail_button = QPushButton()
         self.save_fail_button.setMinimumHeight(38)
         self.save_fail_button.clicked.connect(self._save_fail_triage)
         self.fail_reason_combo.currentIndexChanged.connect(
@@ -2387,6 +2399,7 @@ class ReviewCasesDialog(QDialog):
             for button in self.failure_category_buttons.values():
                 button.setEnabled(False)
                 button.setChecked(False)
+            self.confirm_ng_button.setEnabled(False)
             self.clear_failure_category_button.setEnabled(False)
             self.failure_classification_label.clear()
             self._show_triage_details("")
@@ -2408,6 +2421,7 @@ class ReviewCasesDialog(QDialog):
         if skip_index >= 0:
             self.skip_reason_combo.setCurrentIndex(skip_index)
         self.custom_skip_note.setText(skip_custom_note_from_record(row))
+        self._update_confirm_ng_button(row)
         self._show_triage_details("")
         self._update_failure_classification_controls(row)
         current_value = str(row.get("review_label") or "")
@@ -2695,6 +2709,36 @@ class ReviewCasesDialog(QDialog):
             return
         self._save_review_plan(plan, self._save_pass_triage)
 
+    def _save_confirm_ng_triage(self) -> None:
+        """Plan and persist a bad board that the AI judged correctly."""
+        if not self.store.rows:
+            return
+        try:
+            plan = plan_confirm_ng(self.store.rows[self.current_index])
+        except (TypeError, ValueError) as exc:
+            self._show_review_save_error(exc, self._save_confirm_ng_triage)
+            return
+        self._save_review_plan(plan, self._save_confirm_ng_triage)
+
+    def _update_confirm_ng_button(self, row: dict[str, str]) -> None:
+        """Offer the answer only where it can be true, and say why when it cannot."""
+        obstacle = confirm_ng_obstacle(row)
+        self.confirm_ng_button.setEnabled(not obstacle)
+        if obstacle == CONFIRM_NG_AI_PASSED:
+            hint = self._text(
+                "AI 判 PASS；板子其實不良時，按「要修正」選「漏判」。",
+                "The AI passed this board. If it is bad, use Needs a fix > Missed detection.",
+            )
+        elif obstacle == CONFIRM_NG_NO_BOX:
+            hint = self._text(
+                "系統沒有畫框；有零件沒框到時，按「要修正」選「漏判」。",
+                "Nothing was boxed. If parts are there, use Needs a fix > Missed detection.",
+            )
+        else:
+            hint = describe_review_plan(plan_confirm_ng(row), language=self.language)
+            hint += self._text("\n（快捷鍵 N）", "\n(N)")
+        self.confirm_ng_button.setToolTip(hint)
+
     def _reprocessable_handed_off_indices(self) -> set[int]:
         """Return selected historical cases that can be queued again."""
         if getattr(self, "batch_workspace", None) is not None:
@@ -2758,29 +2802,36 @@ class ReviewCasesDialog(QDialog):
         self._save_review_plan(plan, self._save_fail_triage)
 
     def _update_fail_action_label(self) -> None:
-        """Preview typed semantics produced by the shared action planner."""
-        self.save_fail_button.setText(self._text("儲存 FAIL", "Save FAIL"))
+        """Say what the chosen reason does; without one there is nothing to save."""
+        category = str(self.fail_reason_combo.currentData() or "")
+        note = self.custom_failure_note.text().strip()
+        note_missing = category == OTHER_FAILURE and not note
+        self.save_fail_button.setText(self._text("儲存", "Save"))
+        self.save_fail_button.setEnabled(bool(category) and not note_missing)
         if not hasattr(self, "proposed_semantics_label") or not self.store.rows:
+            return
+        if not category:
+            self.proposed_semantics_label.setText(
+                self._text(
+                    "先選原因，這裡會寫出這張照片接下來怎麼處理。",
+                    "Choose a reason to see what happens to this image next.",
+                )
+            )
+            return
+        if note_missing:
+            self.proposed_semantics_label.setText(
+                self._text("選「其他」時，請寫下原因。", "Write down the other reason.")
+            )
             return
         try:
             plan = plan_fail(
-                self.store.rows[self.current_index],
-                category=str(self.fail_reason_combo.currentData() or ""),
-                note=self.custom_failure_note.text().strip(),
+                self.store.rows[self.current_index], category=category, note=note
             )
         except (TypeError, ValueError) as exc:
             self.proposed_semantics_label.setText(str(exc))
             return
-        semantics = plan.semantics
         self.proposed_semantics_label.setText(
-            "\n".join(
-                (
-                    f"product verdict: {semantics.product_verdict.value}",
-                    f"AI correctness: {semantics.ai_correctness.value}",
-                    f"annotation validity: {semantics.annotation_validity.value}",
-                    f"required action: {semantics.required_action.value}",
-                )
-            )
+            describe_review_plan(plan, language=self.language)
         )
 
     def _save_skip_triage(self) -> None:
@@ -3112,6 +3163,7 @@ class ReviewCasesDialog(QDialog):
         ):
             key_actions = {
                 Qt.Key_P: "pass",
+                Qt.Key_N: "confirm_ng",
                 Qt.Key_F: "fail",
                 Qt.Key_S: "skip",
                 Qt.Key_Left: "previous",
@@ -3145,6 +3197,7 @@ class ReviewCasesDialog(QDialog):
         focus = QApplication.focusWidget()
         if is_text_input_focus(focus) and action in {
             "pass",
+            "confirm_ng",
             "fail",
             "skip",
             "previous",
@@ -3154,6 +3207,8 @@ class ReviewCasesDialog(QDialog):
             return
         if action == "pass":
             self.pass_review_button.click()
+        elif action == "confirm_ng":
+            self.confirm_ng_button.click()
         elif action == "fail":
             self.fail_review_button.click()
         elif action == "skip":
@@ -3623,14 +3678,26 @@ class ReviewCasesDialog(QDialog):
                 f"補訓批次：{handoff_report.batch_version}\n"
                 f"離線補訓包已建立：\n{package_report.package_path}\n\n"
                 f"檔案數：{package_report.file_count}\n"
-                f"大小：{package_report.total_bytes / (1024 * 1024):.1f} MB\n\n"
+                f"大小：{package_report.total_bytes / (1024 * 1024):.1f} MB"
+                f"{self._unchecked_counts_note(handoff_report)}\n\n"
                 "請在訓練電腦執行 import_operator_training.bat 並選擇此 ZIP。",
                 f"Retraining batch: {handoff_report.batch_version}\n"
                 f"Offline package created:\n{package_report.package_path}\n\n"
                 f"Files: {package_report.file_count}\n"
-                f"Size: {package_report.total_bytes / (1024 * 1024):.1f} MB\n\n"
+                f"Size: {package_report.total_bytes / (1024 * 1024):.1f} MB"
+                f"{self._unchecked_counts_note(handoff_report)}\n\n"
                 "Run import_operator_training.bat with this ZIP on the training PC.",
             ),
+        )
+
+    def _unchecked_counts_note(self, report: Any) -> str:
+        """Say when boxes trained without anything to compare their number with."""
+        unchecked = int(getattr(report, "label_counts_unchecked", 0) or 0)
+        if not unchecked:
+            return ""
+        return self._text(
+            f"\n沒有檢查框數：{unchecked} 張（找不到產品的應有數量）",
+            f"\nBox count not checked: {unchecked} (the product's expected items are unknown)",
         )
 
     def _submit_selected_indices(
@@ -3787,6 +3854,7 @@ class ReviewCasesDialog(QDialog):
             f"Color calibration feedback: {report.color_feedback_count} item(s)\n"
             f"Unreviewed: {report.skipped_count}",
         )
+        message += self._unchecked_counts_note(report)
         report_batch_version = str(getattr(report, "batch_version", "") or "")
         if report_batch_version:
             message = self._text(
@@ -3857,7 +3925,9 @@ class ReviewCasesDialog(QDialog):
             training_options=training_options,
         ):
             return
-        if feedback_only:
+        # A case the export sent to annotation needs the tool opened; parking the
+        # job as collected feedback would leave it waiting with nobody told.
+        if feedback_only and not report.pending_count:
             try:
                 update_operator_job_status(
                     report.status_path,
@@ -5052,9 +5122,11 @@ def _is_confirmation_only_submission(
         return False
     if any(index < 0 or index >= len(rows) for index in selected_indices):
         raise IndexError("Submission row index out of range")
-    return {str(rows[index].get("review_label") or "").strip().lower() for index in selected_indices} == {
-        "confirmed_ng"
-    }
+    return all(
+        str(rows[index].get("review_label") or "").strip().lower() == "confirmed_ng"
+        and not needs_label_count_review(rows[index])
+        for index in selected_indices
+    )
 
 
 def _submission_action(
@@ -5070,7 +5142,11 @@ def _submission_action(
         review_label = str(row.get("review_label") or "").strip().lower()
         if route == "color":
             categories.add("color")
-        elif route == "both" or review_label in ANNOTATION_LABELS:
+        elif (
+            route == "both"
+            or review_label in ANNOTATION_LABELS
+            or needs_label_count_review(row)
+        ):
             categories.add("annotation")
         else:
             categories.add("direct")

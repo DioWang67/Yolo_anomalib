@@ -20,6 +20,7 @@ from app.gui.processing_batch_dialog import (
     processing_execution_framework_enabled,
     processing_pipeline_enabled,
 )
+from app.gui.review_cases_dialog import FAILURE_REASON_OPTIONS
 from tools.dataset_preparation import (
     DatasetPreparationError,
     DatasetPreparationErrorCode,
@@ -428,3 +429,40 @@ def test_ui_modules_do_not_import_dataset_business_rules():
     assert "export_review_dataset" not in presentation
     assert "select_canonical_ready_items" not in presentation + review_host
     assert "DatasetPreparationService" not in presentation + review_host
+
+
+def test_a_snapshot_with_a_box_missing_never_becomes_a_label(tmp_path):
+    """The batch path trains on saved boxes as well, so it needs the same gate."""
+    row = _ready(tmp_path, "incomplete")
+    settings = tmp_path / "incomplete_config_snapshot.json"
+    settings.write_text(
+        json.dumps({"config": {"expected_items": {"Cable1": {"A": ["defect", "defect"]}}}}),
+        encoding="utf-8",
+    )
+    row.update(
+        annotation_status="verified_snapshot",
+        config_snapshot_path=str(settings),
+        original_path=row["source_image"],
+        preprocessed_path=row["source_image"],
+        detections_json=json.dumps(
+            [
+                {
+                    "class_id": 0,
+                    "confidence": 0.9,
+                    "bbox": [1, 1, 5, 5],
+                    "image_width": 8,
+                    "image_height": 8,
+                }
+            ]
+        ),
+    )
+
+    with pytest.raises(DatasetPreparationError) as raised:
+        _prepare(_service(tmp_path), _plan(row))
+
+    assert raised.value.code == DatasetPreparationErrorCode.REANNOTATION_REQUIRED
+    assert "incomplete" in str(raised.value)
+    # The way out it names must be one the review page really offers.
+    reasons = {value: label for value, label, _ in FAILURE_REASON_OPTIONS}
+    assert "「要修正」" in str(raised.value)
+    assert f"「{reasons['wrong_box']}」" in str(raised.value)

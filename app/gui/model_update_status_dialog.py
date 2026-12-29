@@ -453,7 +453,8 @@ class ModelUpdateStatusDialog(QDialog):
         self.initial_product = selected_product or ""
         self.initial_area = selected_area or ""
         self.jobs: list[ModelUpdateJob] = []
-        self._resume_requested_job_ids: set[str] = set()
+        #: What the job's status looked like when its resume was requested.
+        self._resume_requests: dict[str, tuple[str, datetime | None]] = {}
         self._cancel_requested_job_ids: set[str] = set()
         self._background_refresh = bool(background_refresh)
         self._embedded = bool(embedded)
@@ -909,8 +910,7 @@ class ModelUpdateStatusDialog(QDialog):
         self._render_workflow(job)
         self._render_deployment_liveness(job)
         can_resume = (
-            job.state in RESUMABLE_JOB_STATES
-            and job.job_id not in self._resume_requested_job_ids
+            job.state in RESUMABLE_JOB_STATES and not self._is_reopening(job)
         )
         collect_more = job.state in COLLECT_MORE_JOB_STATES
         process_active = operator_process_is_active(job) if can_resume else False
@@ -984,7 +984,7 @@ class ModelUpdateStatusDialog(QDialog):
                 ),
             )
         )
-        resume_requested = job.job_id in self._resume_requested_job_ids
+        resume_requested = self._is_reopening(job)
         if collect_more:
             resume_tooltip = self._text(
                 "這批資料已安全保存，但數量不足以開始補訓。"
@@ -1096,6 +1096,14 @@ class ModelUpdateStatusDialog(QDialog):
             return
         self.refresh_jobs()
 
+    def _is_reopening(self, job: ModelUpdateJob) -> bool:
+        """Return whether a resumed job still waits for its worker.
+
+        The worker rewrites the status as soon as it runs, and again when it
+        pauses the job, which can then be resumed once more from this page.
+        """
+        return self._resume_requests.get(job.job_id) == (job.state, job.updated_at)
+
     def _resume_selected_job(self) -> None:
         job = self._selected_job()
         if job is None:
@@ -1129,7 +1137,9 @@ class ModelUpdateStatusDialog(QDialog):
             )
             return
         self._retain_worker(process)
-        self._resume_requested_job_ids.add(job.job_id)
+        self._resume_requests[job.job_id] = (job.state, job.updated_at)
+        # A stop asked for earlier ended the previous run, not this one.
+        self._cancel_requested_job_ids.discard(job.job_id)
         self.resume_button.setEnabled(False)
         self.details_label.setText(
             self._text(

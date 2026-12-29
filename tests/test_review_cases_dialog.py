@@ -25,6 +25,7 @@ from app.gui.review_cases_dialog import (
     _row_detection_state,
     _row_has_ordered_class_contract,
     _select_target,
+    _submission_action,
     _target_manifest_path,
     _visible_action_values,
     _with_pass_sampling,
@@ -42,6 +43,7 @@ from tools.review_classification import (
     MISSED_DETECTION,
     OTHER_FAILURE,
     THRESHOLD_NOT_MET,
+    WRONG_BOX,
     ReviewFailureClassification,
     threshold_source_keys,
 )
@@ -1621,6 +1623,7 @@ def test_phase2b_primary_actions_remain_operable_at_small_window(tmp_path, qtbot
         button.isVisible() and button.height() >= 40
         for button in (
             dialog.pass_review_button,
+            dialog.confirm_ng_button,
             dialog.fail_review_button,
             dialog.skip_review_button,
         )
@@ -2664,3 +2667,295 @@ def test_cancelled_retraining_settings_keeps_queue_and_does_not_export(
 
     assert exported is False
     assert dialog.store.rows[0]["training_selected"] == "1"
+
+
+def _dialog_with_confirmed_cases(tmp_path, qtbot, *box_counts):
+    """Confirmed NG cases of a two-part product, each with its number of boxes."""
+    settings = tmp_path / "case_config_snapshot.json"
+    settings.write_text(
+        json.dumps({"config": {"expected_items": {"Cable1": {"A": ["Red", "Green"]}}}}),
+        encoding="utf-8",
+    )
+    dialog = ReviewCasesDialog(
+        result_root=tmp_path / "Result",
+        manifest_path=tmp_path / "review.csv",
+        training_data_dir=tmp_path / "training-data",
+        language="zh_TW",
+    )
+    qtbot.addWidget(dialog)
+    dialog.store.rows = [
+        {
+            "product": "Cable1",
+            "area": "A",
+            "review_label": "confirmed_ng",
+            "action_route": "yolo",
+            "training_selected": "1",
+            "config_snapshot_path": str(settings),
+            "class_names_json": '["Green","Red"]',
+            "detections_json": json.dumps(
+                [
+                    {
+                        "class_id": index,
+                        "confidence": 0.9,
+                        "bbox": [10 + 40 * index, 10, 30 + 40 * index, 50],
+                        "image_width": 100,
+                        "image_height": 100,
+                    }
+                    for index in range(count)
+                ]
+            ),
+        }
+        for count in box_counts
+    ]
+    return dialog
+
+
+def test_a_confirmed_case_with_a_box_missing_counts_as_an_annotation_submission(
+    tmp_path, qtbot
+):
+    rows = _dialog_with_confirmed_cases(tmp_path, qtbot, 2, 1).store.rows
+
+    assert _is_confirmation_only_submission(rows, {0}) is True
+    assert _submission_action(rows, {0}) == "direct"
+    assert _is_confirmation_only_submission(rows, {1}) is False
+    assert _submission_action(rows, {1}) == "annotation"
+
+
+def _submit_with_report(tmp_path, qtbot, monkeypatch, **changes):
+    """Submit one complete confirmed case; the export answers with ``changes``."""
+    report = SimpleNamespace(
+        **{
+            "handoff_path": tmp_path / "handoff.json",
+            "status_path": tmp_path / "status.json",
+            "ready_count": 1,
+            "pending_count": 0,
+            "skipped_count": 0,
+            "targets": (("Cable1", "A"),),
+            "total_ready_count": 1,
+            "total_pending_count": 0,
+            "job_id": "job",
+            "reused_existing": False,
+            "color_feedback_count": 0,
+            "label_counts_unchecked": 0,
+            **changes,
+        }
+    )
+    dialog = _dialog_with_confirmed_cases(tmp_path, qtbot, 2)
+    monkeypatch.setattr(
+        "app.gui.review_cases_dialog.export_operator_handoff",
+        lambda *_args, **_kwargs: report,
+    )
+    parked = MagicMock()
+    monkeypatch.setattr(
+        "app.gui.review_cases_dialog.update_operator_job_status", parked
+    )
+    dialog._record_submission_audit = MagicMock(return_value=True)
+    dialog._remove_submitted_rows_from_queue = MagicMock()
+    dialog._start_training_center = MagicMock(return_value=True)
+    dialog._show_submission_active = MagicMock()
+    dialog._submit_selected_indices({0})
+    return dialog, parked
+
+
+def test_a_confirmation_batch_is_parked_when_nothing_waits_for_boxes(
+    tmp_path, qtbot, monkeypatch
+):
+    dialog, parked = _submit_with_report(tmp_path, qtbot, monkeypatch)
+
+    parked.assert_called_once()
+    dialog._start_training_center.assert_not_called()
+
+
+def test_a_case_the_export_sent_to_annotation_opens_the_tool(
+    tmp_path, qtbot, monkeypatch
+):
+    """The export decides last; parking the job would leave the case waiting."""
+    dialog, parked = _submit_with_report(
+        tmp_path, qtbot, monkeypatch, ready_count=0, pending_count=1, total_pending_count=1
+    )
+
+    parked.assert_not_called()
+    dialog._start_training_center.assert_called_once()
+    assert (
+        dialog._start_training_center.call_args.kwargs["initial_state"]
+        == "waiting_annotation"
+    )
+
+
+@pytest.mark.parametrize("unchecked", [0, 2])
+def test_the_operator_reads_how_many_cases_had_no_count_to_check(
+    tmp_path, qtbot, monkeypatch, unchecked
+):
+    dialog, _parked = _submit_with_report(
+        tmp_path, qtbot, monkeypatch, label_counts_unchecked=unchecked
+    )
+
+    message = dialog._show_submission_active.call_args.args[0]
+    assert ("沒有檢查框數：2 張" in message) is (unchecked == 2)
+    assert ("沒有檢查框數" in message) is (unchecked > 0)
+
+
+# -- confirming a bad board on the page itself -------------------------------------------
+
+
+def _open_review(tmp_path, qtbot, *cases, legacy=False, language="zh_TW"):
+    """Open the page on inspected two-part boards; each case overrides its snapshot."""
+    for index, changes in enumerate(cases):
+        status = changes.get("status", "FAIL")
+        metadata = tmp_path / "Result/20261228/Cable1/A" / status / "metadata/yolo"
+        metadata.mkdir(parents=True, exist_ok=True)
+        boxes = changes.pop("boxes", 2)
+        (metadata / f"board_{index}_config_snapshot.json").write_text(
+            json.dumps(
+                {
+                    "timestamp": datetime.now().replace(microsecond=index).isoformat(),
+                    "product": "Cable1",
+                    "area": "A",
+                    "status": status,
+                    "detector": "yolo",
+                    "detections": [
+                        {
+                            "class_id": n,
+                            "class": name,
+                            "bbox": [10 + 40 * n, 10, 30 + 40 * n, 50],
+                            "image_width": 100,
+                            "image_height": 100,
+                        }
+                        for n, name in enumerate(("Green", "Red")[:boxes])
+                    ],
+                    "model_info": {"class_names": ["Green", "Red"]},
+                    "config": {"expected_items": {"Cable1": {"A": ["Red", "Green"]}}},
+                    **changes,
+                }
+            ),
+            encoding="utf-8",
+        )
+    dialog = ReviewCasesDialog(
+        result_root=tmp_path / "Result",
+        manifest_path=tmp_path / "review.csv",
+        training_data_dir=tmp_path / "training-data",
+        language=language,
+        use_legacy_review_layout=legacy,
+    )
+    qtbot.addWidget(dialog)
+    return dialog
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("press", ["button", "key"])
+def test_one_press_confirms_a_bad_board(tmp_path, qtbot, legacy, press):
+    dialog = _open_review(tmp_path, qtbot, {}, legacy=legacy)
+
+    if press == "button":
+        qtbot.mouseClick(dialog.confirm_ng_button, Qt.LeftButton)
+    else:
+        qtbot.keyClick(dialog.confirm_ng_button, Qt.Key_N)
+
+    (row,) = ReviewManifestStore(tmp_path / "review.csv").rows
+    assert row["review_label"] == "confirmed_ng"
+    assert row["review_outcome"] == "fail"
+    assert row["training_selected"] == "1"
+    assert "確認 NG" in dialog.feedback_label.text()
+
+
+@pytest.mark.parametrize(("boxes", "action"), [(2, "direct"), (1, "annotation")])
+def test_a_confirmed_board_trains_directly_only_with_every_part_boxed(
+    tmp_path, qtbot, boxes, action
+):
+    dialog = _open_review(tmp_path, qtbot, {"boxes": boxes})
+
+    qtbot.mouseClick(dialog.confirm_ng_button, Qt.LeftButton)
+
+    assert _submission_action(dialog.store.rows, {0}) == action
+
+
+def test_a_confirmed_board_that_failed_the_color_check_says_it_only_feeds_colors(
+    tmp_path, qtbot
+):
+    dialog = _open_review(tmp_path, qtbot, {"fail_reasons": ["COLOR_MISMATCH"]})
+
+    assert "只用來校正顏色" in dialog.confirm_ng_button.toolTip()
+    qtbot.mouseClick(dialog.confirm_ng_button, Qt.LeftButton)
+
+    (row,) = ReviewManifestStore(tmp_path / "review.csv").rows
+    assert (row["review_label"], row["action_route"]) == ("color_confirmed_ng", "color")
+
+
+@pytest.mark.parametrize(("changes", "hint"), [({"status": "PASS"}, "PASS"), ({"boxes": 0}, "沒有畫框")])
+def test_the_page_says_why_a_board_cannot_be_confirmed(tmp_path, qtbot, changes, hint):
+    dialog = _open_review(tmp_path, qtbot, changes)
+
+    assert not dialog.confirm_ng_button.isEnabled()
+    assert hint in dialog.confirm_ng_button.toolTip()
+    assert "漏判" in dialog.confirm_ng_button.toolTip()
+    dialog._dispatch_review_shortcut("confirm_ng")
+    assert dialog.store.rows[0]["review_label"] == ""
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_a_fix_needs_a_chosen_reason(tmp_path, qtbot, legacy):
+    dialog = _open_review(tmp_path, qtbot, {}, legacy=legacy)
+
+    qtbot.mouseClick(dialog.fail_review_button, Qt.LeftButton)
+    assert dialog.fail_reason_combo.currentData() == ""
+    assert not dialog.save_fail_button.isEnabled()
+    dialog._dispatch_review_shortcut("confirm")
+    assert dialog.store.rows[0]["review_label"] == ""
+
+    dialog.fail_reason_combo.setCurrentIndex(dialog.fail_reason_combo.findData(WRONG_BOX))
+    qtbot.mouseClick(dialog.save_fail_button, Qt.LeftButton)
+    assert dialog.store.rows[0]["review_label"] == "wrong_box"
+
+
+def test_the_reason_of_one_image_is_not_carried_over_to_the_next(tmp_path, qtbot):
+    dialog = _open_review(tmp_path, qtbot, {}, {})
+    dialog.fail_reason_combo.setCurrentIndex(dialog.fail_reason_combo.findData(WRONG_BOX))
+    first = dialog.current_index
+    qtbot.mouseClick(dialog.save_fail_button, Qt.LeftButton)
+
+    assert dialog.current_index != first
+    assert dialog.fail_reason_combo.currentData() == ""
+    assert not dialog.save_fail_button.isEnabled()
+
+    dialog._move(-1)
+    assert dialog.fail_reason_combo.currentData() == WRONG_BOX
+
+
+def test_other_reasons_wait_for_the_note(tmp_path, qtbot):
+    dialog = _open_review(tmp_path, qtbot, {})
+    dialog.fail_reason_combo.setCurrentIndex(dialog.fail_reason_combo.findData(OTHER_FAILURE))
+
+    assert not dialog.save_fail_button.isEnabled()
+    assert "原因" in dialog.proposed_semantics_label.text()
+    dialog.custom_failure_note.setText("治具歪了")
+    assert dialog.save_fail_button.isEnabled()
+    assert "接下來" in dialog.proposed_semantics_label.text()
+
+
+def test_a_board_whose_duplicate_box_was_removed_can_be_confirmed_for_training(
+    tmp_path, qtbot
+):
+    """Only the dropped box failed its color, so the board's colors passed."""
+    dialog = _open_review(
+        tmp_path,
+        qtbot,
+        {
+            "fail_reasons": ["SEQUENCE_MISMATCH"],
+            "color_result": {
+                "is_ok": True,
+                "status": "evaluated",
+                "items": [
+                    {"index": 0, "class_name": "Green", "is_ok": True},
+                    {"index": 1, "class_name": "Red", "is_ok": True},
+                    {"index": 2, "class_name": "Orange", "is_ok": False},
+                ],
+            },
+        },
+    )
+
+    assert "顏色" not in dialog.question_label.text()
+    qtbot.mouseClick(dialog.confirm_ng_button, Qt.LeftButton)
+
+    row = dialog.store.rows[0]
+    assert row["color_failure_count"] == "1"
+    assert (row["review_label"], row["action_route"]) == ("confirmed_ng", "yolo")

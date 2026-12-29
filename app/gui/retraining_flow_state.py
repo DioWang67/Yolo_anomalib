@@ -50,6 +50,7 @@ _TEXT: dict[str, dict[str, str]] = {
         "todo_5": "驗收後選擇上線方式。",
         "waiting_annotation": "還有 {count} 張需要補框，標完會自動接續訓練。",
         "annotation_done": "標註完成",
+        "annotation_left": "還有 {count} 張沒完成補標：{message}",
         "waiting_feedback": "訓練程式回報資料不足：{message}",
         "queued": "排隊中，等待訓練程式接手。",
         "running": "{task} · {progress}%",
@@ -84,6 +85,7 @@ _TEXT: dict[str, dict[str, str]] = {
         "todo_5": "Choose how to go live after acceptance.",
         "waiting_annotation": "{count} images still need boxes; training resumes once they are done.",
         "annotation_done": "Labelling done",
+        "annotation_left": "{count} images still need labels: {message}",
         "waiting_feedback": "The training program reports too little data: {message}",
         "queued": "Queued for the training program.",
         "running": "{task} · {progress}%",
@@ -194,6 +196,12 @@ def derive_retraining_flow(
     if state == "waiting_feedback":
         statuses[1] = BLOCKED
         summaries[1] = text["waiting_feedback"].format(message=message)
+        return _view(label, titles, statuses, summaries, job, False)
+
+    unlabelled = int(job.pending_count or 0)
+    if unlabelled and state not in _RUNNING_STATES | {"queued", "deployed"}:
+        statuses[1] = BLOCKED
+        summaries[1] = text["annotation_left"].format(count=unlabelled, message=message)
         return _view(label, titles, statuses, summaries, job, False)
 
     statuses[1] = DONE
