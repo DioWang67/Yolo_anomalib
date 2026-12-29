@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-29
+
+MINOR on 2.5.0, cut the day #126 merged. Confirmed cases are checked for missing
+or extra boxes before they train, and the review page has a button for a bad
+board the AI judged correctly. Update together with Yolo11_auto_train 0.9.0,
+which asks about the difference; 0.8.0 does not show the draft boxes in LabelImg
+and does not take the saved labels. The operator handoff stays at schema 7. Also
+carries the 12-24 dependency pins (#109, #111, #112, #118), the `.gemini` removal
+(#124) and the PatchCore correction (#125).
+
 ### Added
 - Confirmed cases whose boxes do not match the product no longer go straight to
   training. "確認 NG" says the board is bad, not that every part has a box: in
