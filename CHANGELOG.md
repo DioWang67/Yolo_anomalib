@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-29
+
+MINOR on 2.6.0, cut the day #128 merged. Every new inspection record names the
+inspection release that judged it, the database maintenance commands stop when
+they are pointed at the wrong folder, and a check that did not run no longer
+passes the board. Yolo11_auto_train stays at 0.9.0. The database schema stays at
+version 3 and its new column is added without an automatic backup: back the
+station's database up by hand before updating.
+
 ### Added
 - Every stored inspection names the inspection release that judged it: in the
   record's JSON (`model_info.inspection_release_id` and
