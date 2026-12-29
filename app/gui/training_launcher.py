@@ -26,6 +26,7 @@ projects two answers to the same question.
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 from pathlib import Path
 
@@ -121,6 +122,7 @@ def launch_training_workbench(*, training_root: str | Path) -> subprocess.Popen[
         process = subprocess.Popen(
             [str(launcher), "--open"],
             cwd=str(root),
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,

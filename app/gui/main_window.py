@@ -18,7 +18,6 @@ import yaml
 
 if TYPE_CHECKING:
     from app.gui.retraining_workspace_host import RetrainingWorkspaceHost
-    from app.gui.training_launcher import WorkerOutputReader
     from app.gui.training_workspace_page import TrainingWorkspacePage
     from core.types import DetectionResult
 
@@ -115,6 +114,7 @@ from app.gui.retraining_flow_page import (  # noqa: E402
     RetrainingFlowSources,
 )
 from app.gui.theme import apply_application_theme  # noqa: E402
+from app.gui.training_workbench import TrainingWorkbench  # noqa: E402
 from app.gui.utils import load_image_with_retry  # noqa: E402
 from app.gui.view_builder import (  # noqa: E402
     _open_inspection_releases,
@@ -265,8 +265,9 @@ class DetectionSystemGUI(
         self._retraining_workspace_key: tuple[str, ...] | None = None
         self._training_workspace_page: TrainingWorkspacePage | None = None
         self._station_header_scope: tuple[str, str, str] | None = None
-        self._workbench_processes: list[subprocess.Popen[str]] = []
-        self._workbench_readers: list[WorkerOutputReader] = []
+        self.training_workbench = TrainingWorkbench(
+            self._launch_training_workbench, parent=self
+        )
         # Models base path and settings
         from core.path_utils import project_root, resolve_path
         from core.station_data import load_station_data_paths
@@ -557,8 +558,12 @@ class DetectionSystemGUI(
             lambda: self._run_engineering_action(self.show_training_workspace)
         )
         self.control_panel.training_workbench_requested.connect(
-            lambda: self._run_engineering_action(self._open_training_workbench)
+            lambda: self._run_engineering_action(self.training_workbench.open)
         )
+        self.training_workbench.state_changed.connect(
+            self.control_panel.set_training_workbench_state
+        )
+        self.training_workbench.failed.connect(self._show_training_workbench_failure)
         self.control_panel.inspection_history_requested.connect(
             self.show_inspection_history
         )
@@ -1056,47 +1061,34 @@ class DetectionSystemGUI(
         )
         QTimer.singleShot(0, page.back_button.setFocus)
 
-    def _open_training_workbench(self) -> None:
-        """Open the training project's full GUI as its own window.
+    def _launch_training_workbench(self) -> subprocess.Popen[str]:
+        """Start the training project's full GUI as its own process.
 
         This is the engineering tool (annotation, config, color baseline),
         deliberately kept out of process: importing its GUI package here
         would drag the training pipeline into the inspection process, the
         exact coupling the retraining-worker's own process split exists to
         avoid.
-
-        The process's output is drained into this app's log rather than
-        discarded: the first version of this button launched with
-        ``--resume-latest`` and no way to see why nothing appeared once the
-        latest job was already deployed, because a windowless child's own
-        failure message had nowhere to go. An undrained pipe would also
-        eventually block the child once its buffer filled, so the reader
-        is not optional once the launcher writes to one.
         """
-        from app.gui.training_launcher import (
-            TrainingLaunchError,
-            WorkerOutputReader,
-            launch_training_workbench,
-        )
+        from app.gui.training_launcher import launch_training_workbench
         from core.workspace import load_workspace_paths
 
-        try:
-            paths = load_workspace_paths()
-            process = launch_training_workbench(training_root=paths.training_project)
-        except TrainingLaunchError as exc:
-            QMessageBox.critical(
-                self,
-                self._t("training_workbench_launch_failed"),
-                str(exc),
-            )
-            return
-        self._workbench_processes.append(process)
-        reader = WorkerOutputReader(process)
-        reader.line_ready.connect(
-            lambda line: self._logger.info("[training-workbench] %s", line)
+        return launch_training_workbench(
+            training_root=load_workspace_paths().training_project
         )
-        self._workbench_readers.append(reader)
-        reader.start()
+
+    def _show_training_workbench_failure(self, reason: str) -> None:
+        """Say why, without stopping an inspection that started meanwhile."""
+        box = QMessageBox(
+            QMessageBox.Critical,
+            self._t("training_workbench_launch_failed"),
+            reason,
+            QMessageBox.Ok,
+            self,
+        )
+        box.setAttribute(Qt.WA_DeleteOnClose)
+        box.setWindowModality(Qt.NonModal)
+        box.show()
 
     def show_retraining_workspace(
         self,

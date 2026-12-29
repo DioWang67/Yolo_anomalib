@@ -9,6 +9,7 @@ screenshot of the happy path, so they are pinned here.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -208,6 +209,10 @@ def test_workbench_opens_with_no_job_preselected(
     launch_training_workbench(training_root=training_root)
 
     assert captured["args"] == [str(training_root / LAUNCHER_NAME), "--open"]
+    # Read as UTF-8 here, so written as UTF-8 there; else Chinese is garbled.
+    assert captured["encoding"] == "utf-8"
+    assert captured["env"]["PYTHONIOENCODING"] == "utf-8"
+    assert captured["env"].items() >= {**os.environ, "PYTHONIOENCODING": "utf-8"}.items()
     assert captured["creationflags"] == CREATE_NO_WINDOW
     assert captured["stdout"] is subprocess.PIPE
     assert captured["stderr"] is subprocess.STDOUT
