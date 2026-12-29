@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import numpy as np
+
+from core.exceptions import ModelInferenceError
+
+_VERDICTS = frozenset({"PASS", "FAIL", "DETECTION_FAIL", "ERROR", "INFERENCE_ERROR"})
 
 
 def _ensure_list(v, default=None):
@@ -13,6 +18,21 @@ def _ensure_list(v, default=None):
     if isinstance(v, list):
         return v
     return list(v)
+
+
+def require_anomaly_score(value: Any) -> float:
+    """Return a usable score; without one there is no verdict to give.
+
+    Reading a missing score as 0 or comparing NaN to the threshold both come out
+    as "not anomalous".
+    """
+    try:
+        score = float(value)
+    except (TypeError, ValueError):
+        score = math.nan
+    if not math.isfinite(score):
+        raise ModelInferenceError(f"異常分數無效，無法判定：{value!r}")
+    return score
 
 
 def normalize_result(
@@ -34,7 +54,13 @@ def normalize_result(
     out["inference_type"] = str(inference_type).lower()
 
     # Status
-    status = out.get("status") or out.get("Status") or "PASS"
+    reported = out.get("status") or out.get("Status")
+    status = str(reported or "").strip().upper()
+    if status not in _VERDICTS:
+        # Finalizing recomputes the verdict from the findings, and a backend that
+        # reported nothing has none, so anything but an error would become PASS.
+        status = "INFERENCE_ERROR"
+        out["error"] = out.get("error") or f"推論沒有回傳有效的判定：{reported!r}"
     out["status"] = status
 
     # Detections / missing

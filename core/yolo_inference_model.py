@@ -22,6 +22,7 @@ from core.exceptions import (
     ModelInitializationError,
     ResourceExhaustionError,
 )
+from core.pipeline.steps import POSITION_CONFIG_LOOKUP_FAILED_STATUS
 from core.position_validator import PositionValidator
 from core.runtime_preflight import validate_runtime_for_model
 from core.services.alignment import (
@@ -274,16 +275,9 @@ class YOLOInferenceModel(BaseInferenceModel):
             layout_alignment = ExpectedLayoutAlignment()
 
             # Position check can be toggled per product/area; skip entirely when disabled
-            position_enabled = False
-            position_cfg: dict[str, Any] = {}
-            try:
-                position_enabled = self.config.is_position_check_enabled(product, area)
-            except Exception:
-                position_enabled = False
-            try:
-                position_cfg = self.config.get_position_config(product, area) or {}
-            except Exception:
-                position_cfg = {}
+            position_enabled, position_cfg, position_failure = (
+                self._read_position_settings(product, area)
+            )
 
             if position_enabled:
                 validator = PositionValidator(self.config, product, area)
@@ -379,10 +373,33 @@ class YOLOInferenceModel(BaseInferenceModel):
                 ),
                 "decision": decision.to_dict(),
                 "model_info": self._build_model_info(runtime_info),
+                **position_failure,
             }
         except Exception as exc:
             self.logger.logger.exception("YOLO inference failed")
             raise ModelInferenceError(str(exc)) from exc
+
+    def _read_position_settings(
+        self, product: str, area: str
+    ) -> tuple[bool, dict[str, Any], dict[str, Any]]:
+        """Return the position switch, its settings, and any failure to read them.
+
+        Unreadable settings are not the same as a check that is switched off, so
+        the failure travels with the result and ``finalize_status`` fails the board.
+        """
+        try:
+            enabled = self.config.is_position_check_enabled(product, area)
+            return enabled, self.config.get_position_config(product, area) or {}, {}
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            self.logger.logger.exception("Position settings could not be read")
+            reason = f"位置檢測的設定讀不到，無法判定：{exc}"
+            failure = {
+                "is_ok": False,
+                "status": POSITION_CONFIG_LOOKUP_FAILED_STATUS,
+                "error": reason,
+            }
+            # ``error`` is what the operator screen and the record show.
+            return False, {}, {"position_check": failure, "error": reason}
 
     @staticmethod
     def _load_yolo_model(weights: str, *, runtime: str | None = None) -> YOLO:

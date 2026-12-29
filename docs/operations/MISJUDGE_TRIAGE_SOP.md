@@ -81,7 +81,7 @@
 
 ```powershell
 # FAIL 案例（預設）；要含 PASS（查漏判）加 --include-pass
-python tools/collect_review_cases.py --result-root Result `
+python tools/collect_review_cases.py `
     --output-csv review/review_manifest.csv
 ```
 

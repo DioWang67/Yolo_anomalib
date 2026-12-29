@@ -143,7 +143,6 @@ python -m tools.production_preflight `
 
 ```powershell
 python -m tools.production_preflight `
-  --result-root Result `
   --config config.yaml `
   --backup-restore-drill `
   --strict
@@ -459,12 +458,21 @@ models/<product>/<area>/<type>/
 - `imgsz`、`conf_thres`、`iou_thres`；
 - `expected_items`；
 - `pipeline`與各 `steps`；
-- 位置、顏色與 fail-closed 行為；
+- 位置、顏色與 fail-closed 行為（檢查沒有做成時判 ERROR 或 NG，見下方）；
 - `defect_coverage` 的已涵蓋／未涵蓋缺陷；
 - `calibration.target_luma`：新產品沒有這一項，第一次用相機開線時會被擋，要在
   Golden Sample 上設定目標亮度（第 5.6 節）。
 
 3. 確保產品、工位、類別名稱與順序在推論、訓練與部署 manifest 中完全一致。
+
+檢查沒有做成時，不會判 PASS：
+
+| 情況 | 結果 |
+| --- | --- |
+| 模型沒有回傳判定，或回傳不認得的判定 | ERROR |
+| 異常分數缺少、不是數字、NaN 或無限大 | ERROR |
+| 融合模式的異常模型沒有載入（以前改用 YOLO 單獨判定） | ERROR |
+| 位置檢測的設定讀不到（以前當成沒有啟用） | NG |
 4. 執行產品 readiness gate。
 5. 以 Golden OK、已知 NG 及整班 dry run 驗收。
 6. 保存接受報告與回滾版本。
@@ -739,11 +747,26 @@ Result/inspection_records.sqlite3
 啟動時會做 integrity check、版本化 migration，並在 migration 前備份。
 檢測與複核更新和 outbox revision 在同一交易提交。
 
+每筆檢測都記錄判定當下生效的檢測發版（`inspections.inspection_release`，紀錄頁
+與 Excel 顯示為`檢測發版`）：
+
+| 顯示 | 資料庫的值 | 意義 |
+| --- | --- | --- |
+| `inspection-v1.0.10`（例） | 版本名稱 | 用這一版發版判的 |
+| 未發版 | `UNRELEASED` | 當時沒有生效的發版，用產品自己的設定判的 |
+| 未記錄 | 空白 | 這個欄位出現之前的紀錄，或由舊版程式寫入；不會回填 |
+
+加這個欄位不會改 schema 版本，程式退回 2.6.0 仍可開啟並寫入同一個資料庫。
+
 歷史結果重建索引：
 
 ```powershell
-python -m tools.rebuild_inspection_database --result-root Result
+python -m tools.rebuild_inspection_database
 ```
+
+本章與第 12 章的指令會自己找到正式的 Result，不要加 `--result-root`。如果指定的
+資料夾沒有檢測資料庫，或是舊手冊寫的 `yolo11_inference\Result`，指令會停下來、不變更
+任何資料、顯示正式資料的位置，並以代碼 2 結束。正式 Result 的資料庫遺失時，仍可在原位置還原或重建。
 
 GUI Excel 匯出讀取 SQLite 一致性快照，分成摘要、明細、原因三張工作表。
 它不取代 SQLite、原圖或正式備份。
@@ -754,7 +777,6 @@ GUI Excel 匯出讀取 SQLite 一致性快照，分成摘要、明細、原因�
 
 ```powershell
 python -m tools.maintain_inspection_data `
-  --result-root Result `
   --backup-only
 ```
 
@@ -763,13 +785,13 @@ python -m tools.maintain_inspection_data `
 預設不自動刪圖。先執行 dry-run：
 
 ```powershell
-python -m tools.maintain_inspection_data --result-root Result
+python -m tools.maintain_inspection_data
 ```
 
 審核 JSON 候選後才可：
 
 ```powershell
-python -m tools.maintain_inspection_data --result-root Result --apply
+python -m tools.maintain_inspection_data --apply
 ```
 
 Apply 前會建立資料庫備份。工具只處理 Result 下已知影像 artifact，不刪除
@@ -781,16 +803,14 @@ SQLite metadata、review events、JSON、Excel 或 Result 外檔案。
 
 ```powershell
 python -m tools.restore_inspection_database `
-  --result-root Result `
-  --backup Result\database_backups\<backup>.sqlite3.bak
+  --backup ..\Result\database_backups\<backup>.sqlite3.bak
 ```
 
 確認所有使用同一 Result 的 GUI 都已關閉，再執行：
 
 ```powershell
 python -m tools.restore_inspection_database `
-  --result-root Result `
-  --backup Result\database_backups\<backup>.sqlite3.bak `
+  --backup ..\Result\database_backups\<backup>.sqlite3.bak `
   --confirm-application-closed
 ```
 
@@ -835,13 +855,13 @@ setx YOLO11_INSPECTION_SYNC_TOKEN "<IT issued token>"
 ### 13.3 管理與故障處理
 
 ```powershell
-python -m tools.inspection_sync_admin --result-root Result
+python -m tools.inspection_sync_admin
 ```
 
 先修復網路、憑證、Token 或 API 後，才重排 dead-letter：
 
 ```powershell
-python -m tools.inspection_sync_admin --result-root Result --retry-dead
+python -m tools.inspection_sync_admin --retry-dead
 ```
 
 不要為了清除紅色狀態直接刪除 outbox。完整伺服器契約與試點步驟見
@@ -870,7 +890,6 @@ python -m tools.inspection_sync_admin --result-root Result --retry-dead
 
 ```powershell
 python -m tools.production_preflight `
-  --result-root Result `
   --config config.yaml `
   --backup-restore-drill
 ```

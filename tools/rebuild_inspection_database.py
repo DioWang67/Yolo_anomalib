@@ -12,7 +12,12 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.services.inspection_repository import InspectionRepository
-from core.station_data import resolve_result_root
+from core.station_data import (
+    INSPECTION_DATABASE_NAME,
+    InspectionDatabaseLocationError,
+    resolve_inspection_database_root,
+    resolve_result_root,
+)
 
 
 def rebuild_inspection_database(
@@ -48,11 +53,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--result-root", default=None)
     parser.add_argument("--database")
     args = parser.parse_args(argv)
+    # With --database the root is only where the records are read from.
+    resolve_root = (
+        resolve_result_root if args.database else resolve_inspection_database_root
+    )
+    try:
+        result_root = resolve_root(args.result_root)
+    except InspectionDatabaseLocationError as exc:
+        print(exc, file=sys.stderr)
+        return 2
     indexed_count, errors = rebuild_inspection_database(
-        resolve_result_root(args.result_root),
+        result_root,
         database_path=args.database,
     )
-    print(f"Indexed {indexed_count} inspection snapshot(s).")
+    database = args.database or result_root / INSPECTION_DATABASE_NAME
+    print(f"Indexed {indexed_count} inspection snapshot(s) in {database}")
     for error in errors:
         print(f"WARNING: {error}")
     return 1 if errors else 0

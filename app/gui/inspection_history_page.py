@@ -49,6 +49,7 @@ from core.services.inspection_history import (
     InspectionTimeRange,
     local_day_range,
     parse_inspection_timestamp,
+    release_label,
     rolling_days_range,
 )
 
@@ -527,6 +528,7 @@ class InspectionHistoryPage(QWidget):
                 "detector",
                 "latency",
                 "model",
+                "release",
                 "equipment",
                 "review",
                 "reason",
@@ -1171,6 +1173,7 @@ class InspectionHistoryPage(QWidget):
             "detector": "--",
             "latency": "--",
             "model": "--",
+            "release": "--",
             "equipment": "--",
             "review": "--",
             "reason": "--",
@@ -1205,6 +1208,9 @@ class InspectionHistoryPage(QWidget):
                     "detector": record.detector or "--",
                     "latency": _display_latency(record.inference_time),
                     "model": record.model_version or "--",
+                    "release": release_label(
+                        record.inspection_release, self._language
+                    ),
                     "equipment": equipment or "--",
                     "review": review or "--",
                     "reason": localized_reason or "--",
@@ -1416,6 +1422,7 @@ class InspectionHistoryPage(QWidget):
             "detector": "type",
             "latency": "latency",
             "model": "model_file",
+            "release": "history_release",
             "equipment": "history_equipment",
             "review": "history_review",
             "reason": "error_reason",

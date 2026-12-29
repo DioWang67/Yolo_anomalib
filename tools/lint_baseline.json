@@ -175,7 +175,6 @@
   },
   "core/anomalib_lightning_inference.py": {
    "C901": 1,
-   "PLR0912": 1,
    "PLR0915": 1
   },
   "core/auto_trigger.py": {
@@ -365,7 +364,7 @@
    "PLR0915": 1
   },
   "core/yolo_inference_model.py": {
-   "BLE001": 4,
+   "BLE001": 2,
    "C901": 1,
    "PLR0912": 1,
    "PLR0915": 2

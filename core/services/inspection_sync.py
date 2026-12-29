@@ -266,6 +266,9 @@ class InspectionSyncOutbox:
             ).fetchall()
             connection.execute("COMMIT")
         inspection_payload = dict(inspection)
+        # The row is sent as it is; which fields the company server receives is a
+        # separate decision, so a new local column must not join the payload.
+        inspection_payload.pop("inspection_release", None)
         for key in (
             "decision_reasons_json",
             "predictions_json",

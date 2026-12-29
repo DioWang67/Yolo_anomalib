@@ -8,6 +8,7 @@ import numpy as np
 from core.anomalib_lightning_inference import initialize, lightning_inference
 from core.anomalib_station_input import STATION_INPUT_FILL, station_input_transform
 from core.base_model import BaseInferenceModel
+from core.result_adapter import require_anomaly_score
 from core.utils import ImageUtils
 
 
@@ -121,7 +122,7 @@ class AnomalibInferenceModel(BaseInferenceModel):
             if error_msg:
                 raise RuntimeError(error_msg)
 
-            anomaly_score = result.get("anomaly_score", 0.0)
+            anomaly_score = require_anomaly_score(result.get("anomaly_score"))
             threshold = getattr(self.config, "anomalib_config", {}).get("threshold", 0.5) if getattr(self.config, "anomalib_config", None) else 0.5
             is_anomaly = anomaly_score > threshold
             status = "FAIL" if is_anomaly else "PASS"

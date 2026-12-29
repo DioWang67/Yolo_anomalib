@@ -6,6 +6,7 @@ import pytest
 
 from core import anomalib_inference_model as aim  # 直接 patch 模組內名稱
 from core.anomalib_inference_model import AnomalibInferenceModel
+from core.exceptions import ModelInferenceError
 
 # ------------------ 測試用輔助 ------------------
 
@@ -213,8 +214,8 @@ def test_infer_threshold_boundary_equals_is_pass(monkeypatch, model, dummy_image
     )
 
 
-def test_infer_no_anomaly_score_defaults_zero(monkeypatch, model, dummy_image_dark):
-    """若引擎未回傳 anomaly_score → 預設 0.0，應為 PASS（在 threshold=0.5 下）。"""
+def test_infer_without_an_anomaly_score_is_an_error(monkeypatch, model, dummy_image_dark):
+    """引擎未回傳 anomaly_score 就沒有判定依據，不可當成 0.0 判 PASS。"""
     model.is_initialized = True
     monkeypatch.setattr(
         aim,
@@ -222,13 +223,8 @@ def test_infer_no_anomaly_score_defaults_zero(monkeypatch, model, dummy_image_da
         lambda *a, **k: {"heatmap_path": "/h.png"},
         raising=True,
     )
-    out = model.infer(dummy_image_dark, product="P", area="A")
-    _assert_output_schema(out, "P", "A")
-    assert (
-        out["anomaly_score"] == 0.0
-        and out["is_anomaly"] is False
-        and out["status"] == "PASS"
-    )
+    with pytest.raises(ModelInferenceError, match="異常分數"):
+        model.infer(dummy_image_dark, product="P", area="A")
 
 
 def test_initialize_engine_raises_then_returns_false(monkeypatch):

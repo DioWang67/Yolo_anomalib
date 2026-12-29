@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Every stored inspection names the inspection release that judged it: in the
+  record's JSON (`model_info.inspection_release_id` and
+  `inspection_release_version`), in the database
+  (`inspections.inspection_release`), on the history page and in the Excel detail
+  sheet as 檢測發版. A board judged with no active release shows 未發版. Older
+  records show 未記錄 and are not filled in. The release is noted when the model
+  judges the board, not when the result is saved, so activating another release
+  in between does not change it. The database schema stays at version 3: 2.6.0
+  still opens the database and writes to it. The value is not sent to the company
+  server.
+
+### Fixed
+- `maintain_inspection_data`, `restore_inspection_database` and
+  `rebuild_inspection_database` stop with exit code 2 when `--result-root` names
+  a folder without a database, or the folder the old manuals named, and print
+  where the station's database is. Cleanup and rebuild now say which database
+  they worked on. The
+  manuals told engineers to pass `--result-root Result`, which since the move to
+  the workspace layout meant `yolo11_inference/Result`: a restore or rebuild
+  created a new database there and reported success, and the station's database
+  was not touched. The option is gone from all 20 places in the documents, and two
+  backup paths in the engineering manual now point at the real folder.
+- Excel export from the history page: the detail sheet uses the column widths it
+  was designed with and keeps its header row in view. Both were set after the
+  first row had been written, which this kind of sheet ignores.
+- A check that did not run no longer passes the board:
+  - a backend result without a verdict, or with one the application does not
+    know, is an inference error (it used to become PASS);
+  - an anomaly score that is missing, not a number, NaN or infinite is an
+    inference error (it used to count as not anomalous);
+  - fusion without its anomaly model is an inference error (it used to answer
+    with YOLO alone), and fusion keeps the outcome of the position check;
+  - position settings that cannot be read fail the board and the reason is shown
+    (they used to count as position check switched off).
+
+  Verdicts of products that run normally do not change: 295 stored Cable1/A
+  frames give the same result as 2.6.0 in every compared field.
+
 ## [2.6.0] - 2026-12-29
 
 MINOR on 2.5.0, cut the day #126 merged. Confirmed cases are checked for missing

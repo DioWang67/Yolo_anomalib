@@ -57,13 +57,10 @@ class FusionInferenceRunner:
 
         ano_engine = self.model_manager.get_cached_engine(product, area, "anomalib")
         if not ano_engine:
-            run_logger.warning(
-                "Anomalib model not loaded for fusion, falling back to YOLO-only"
-            )
-            raw_yolo = yolo_engine.infer(
-                frame, product, area, InferenceTypeToken("yolo"), force=True
-            )
-            return normalize_result(raw_yolo, "yolo", frame)
+            return {
+                "status": "INFERENCE_ERROR",
+                "error": "Anomalib model not loaded for fusion",
+            }
 
         ano_output_path = self._get_anomalib_temp_path(product, area)
         yolo_res, ano_res = self._run_backends(
@@ -227,6 +224,9 @@ class FusionInferenceRunner:
             or yolo_res.get("annotated_path", ""),
             "heatmap_path": ano_res.get("heatmap_path", ""),
         }
+
+        if "position_check" in yolo_res:
+            merged["position_check"] = yolo_res["position_check"]
 
         result_frame = FusionInferenceRunner._overlay_yolo_on_anomalib_frame(
             yolo_res, ano_res, run_logger

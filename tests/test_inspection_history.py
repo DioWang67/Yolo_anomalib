@@ -347,6 +347,39 @@ def test_history_preview_click_opens_saved_image(
     assert page.preview.toolTip() == "點擊預覽可放大查看"
 
 
+@pytest.mark.parametrize(
+    ("stored", "shown"),
+    [
+        ("inspection-v1.0.10", "inspection-v1.0.10"),
+        ("UNRELEASED", "未發版"),
+        ("", "未記錄"),
+    ],
+)
+def test_history_page_shows_the_release_that_judged_the_board(
+    tmp_path: Path, qtbot, stored, shown
+) -> None:
+    database_path = tmp_path / "inspection_records.sqlite3"
+    InspectionRepository(database_path).upsert_snapshot(
+        {
+            "timestamp": "2026-07-28T09:00:00+00:00",
+            "status": "PASS",
+            "detector": "yolo",
+            "product": "Cable1",
+            "area": "A",
+            "model_info": {"inspection_release_version": stored},
+        },
+        snapshot_path=tmp_path / "record.json",
+    )
+    page = _page(database_path)
+    qtbot.addWidget(page)
+
+    page.show_for_target("Cable1", "A")
+    _wait_page(page, qtbot)
+
+    name, value = page._detail_labels["release"]
+    assert (name.text(), value.text()) == ("檢測發版", shown)
+
+
 def test_history_page_preserves_filter_data_when_language_changes(
     tmp_path: Path,
     qtbot,
@@ -367,6 +400,8 @@ def test_history_page_preserves_filter_data_when_language_changes(
     assert page.table.rowCount() == 1
     assert page.table.item(0, 6).text() == "Position shift"
     assert page._detail_labels["reason"][1].text() == "Position shift"
+    assert page._detail_labels["release"][0].text() == "Inspection release"
+    assert page._detail_labels["release"][1].text() == "Not recorded"
 
 
 def test_history_page_shows_company_sync_queue_status(

@@ -17,11 +17,13 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Alignment, Font, PatternFill
 
+from core.services.inspection_database import release_column_sql
 from core.services.inspection_history import (
     HISTORY_TIMEZONE,
     InspectionHistoryFilters,
     build_record_where_clause,
     parse_inspection_timestamp,
+    release_label,
 )
 
 _MAX_EXPORT_RECORDS = 250_000
@@ -37,6 +39,7 @@ _DETAIL_COLUMNS = (
     "工單",
     "相機",
     "模型版本",
+    "檢測發版",
     "異常原因",
     "複核結果",
     "異常分類",
@@ -45,6 +48,7 @@ _DETAIL_COLUMNS = (
     "熱圖",
     "結果快照",
 )
+_LAST_COLUMN = chr(64 + len(_DETAIL_COLUMNS))
 _DETAIL_COLUMNS_EN = (
     "Inspection ID",
     "Inspection time",
@@ -57,6 +61,7 @@ _DETAIL_COLUMNS_EN = (
     "Work order",
     "Camera",
     "Model version",
+    "Inspection release",
     "Failure reasons",
     "Review outcome",
     "Failure category",
@@ -168,11 +173,12 @@ class InspectionExcelReportService:
         is_cancelled: Callable[[], bool] | None,
     ) -> tuple[int, Counter[str], Counter[str]]:
         columns = _DETAIL_COLUMNS if language == "zh" else _DETAIL_COLUMNS_EN
-        worksheet.append(_header_cells(worksheet, columns))
+        # A write-only sheet writes its layout with the first row; set later, it is lost.
         worksheet.freeze_panes = "A2"
         _set_detail_widths(worksheet)
+        worksheet.append(_header_cells(worksheet, columns))
         if not self.database_path.is_file():
-            worksheet.auto_filter.ref = "A1:R1"
+            worksheet.auto_filter.ref = f"A1:{_LAST_COLUMN}1"
             if progress_callback is not None:
                 progress_callback(0, 0)
             return 0, Counter(), Counter()
@@ -209,7 +215,8 @@ class InspectionExcelReportService:
                         station, machine_id, work_order, camera_id,
                         model_version, inference_time, decision_reasons_json,
                         review_outcome, failure_category, original_path,
-                        annotated_path, heatmap_path, snapshot_path
+                        annotated_path, heatmap_path, snapshot_path,
+                        {release_column_sql(connection)}
                     FROM inspections
                     {where_sql}
                     ORDER BY timestamp DESC, inspection_id DESC
@@ -233,6 +240,7 @@ class InspectionExcelReportService:
                                 row,
                                 status=status,
                                 reasons=reasons,
+                                language=language,
                             )
                         )
                         if (
@@ -251,7 +259,7 @@ class InspectionExcelReportService:
                 f"Unable to read inspection history for export: {exc}"
             ) from exc
 
-        worksheet.auto_filter.ref = f"A1:R{record_count + 1}"
+        worksheet.auto_filter.ref = f"A1:{_LAST_COLUMN}{record_count + 1}"
         return record_count, status_counts, reason_counts
 
     def _connect(self) -> sqlite3.Connection:
@@ -375,6 +383,7 @@ def _detail_cells(
     *,
     status: str,
     reasons: tuple[str, ...],
+    language: str,
 ) -> list[object]:
     inference_time = row["inference_time"]
     values: list[object] = [
@@ -393,6 +402,7 @@ def _detail_cells(
         _excel_text(row["work_order"]),
         _excel_text(row["camera_id"]),
         _excel_text(row["model_version"]),
+        _excel_text(release_label(str(row["inspection_release"] or ""), language)),
         _excel_text("；".join(reasons)),
         _excel_text(row["review_outcome"]),
         _excel_text(row["failure_category"]),
@@ -458,7 +468,7 @@ def _format_boundary(value: datetime | None) -> str:
 
 
 def _set_detail_widths(worksheet) -> None:
-    widths = (38, 21, 11, 18, 12, 14, 17, 14, 16, 14, 18, 34, 18, 20, 48, 48, 48, 48)
+    widths = (38, 21, 11, 18, 12, 14, 17, 14, 16, 14, 18, 22, 34, 18, 20, 48, 48, 48, 48)
     for index, width in enumerate(widths, start=1):
         worksheet.column_dimensions[
             chr(64 + index)
