@@ -15,7 +15,10 @@ from core.services.inspection_maintenance import (
     InspectionMaintenanceService,
     InspectionRetentionPolicy,
 )
-from core.station_data import resolve_result_root
+from core.station_data import (
+    InspectionDatabaseLocationError,
+    resolve_inspection_database_root,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -40,7 +43,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    result_root = resolve_result_root(args.result_root)
+    try:
+        result_root = resolve_inspection_database_root(args.result_root)
+    except InspectionDatabaseLocationError as exc:
+        print(exc, file=sys.stderr)
+        return 2
     database_path = result_root / "inspection_records.sqlite3"
     if args.backup_only:
         backup = InspectionDatabaseManager(database_path).backup(reason="manual_cli")
@@ -62,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         ).run(dry_run=not args.apply)
         payload = {
             "mode": "apply" if args.apply else "dry_run",
+            "database_path": str(database_path),
             "candidate_count": len(report.candidates),
             "deleted_files": report.deleted_files,
             "missing_files": report.missing_files,

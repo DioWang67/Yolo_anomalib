@@ -11,7 +11,10 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.services.inspection_database import InspectionDatabaseManager
-from core.station_data import resolve_result_root
+from core.station_data import (
+    InspectionDatabaseLocationError,
+    resolve_inspection_database_root,
+)
 
 
 def restore_database(
@@ -64,8 +67,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    try:
+        result_root = resolve_inspection_database_root(args.result_root)
+    except InspectionDatabaseLocationError as exc:
+        print(exc, file=sys.stderr)
+        return 2
     payload = restore_database(
-        result_root=resolve_result_root(args.result_root),
+        result_root=result_root,
         backup_path=Path(args.backup),
         confirm_application_closed=args.confirm_application_closed,
     )

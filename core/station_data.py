@@ -8,6 +8,7 @@ from pathlib import Path
 from core.workspace import WorkspacePaths, load_workspace_paths
 
 INSPECTION_RELEASES_DIRNAME = ".inspection_releases"
+INSPECTION_DATABASE_NAME = "inspection_records.sqlite3"
 
 _MUTABLE_TOP_LEVEL_NAMES = frozenset(
     {
@@ -179,6 +180,36 @@ def resolve_result_root(
     if value is not None:
         return Path(value).expanduser().resolve()
     return load_station_data_paths(start).results
+
+
+class InspectionDatabaseLocationError(ValueError):
+    """A maintenance command was pointed at a folder that holds no records."""
+
+
+def resolve_inspection_database_root(
+    value: str | Path | None,
+    *,
+    start: str | Path | None = None,
+) -> Path:
+    """Resolve the result root for a command that maintains its database.
+
+    A folder without a database is only accepted when it is the canonical one,
+    where a lost database is restored or rebuilt. Anywhere else the command
+    would work on an empty database and still report success. The folder the old
+    manuals named is refused either way: 2.6.0 may have left a database there.
+    """
+    root = resolve_result_root(value, start=start)
+    paths = load_station_data_paths(start)
+    if root == paths.results.resolve():
+        return root
+    found = (root / INSPECTION_DATABASE_NAME).is_file()
+    if found and root != (paths.source_root / "Result").resolve():
+        return root
+    reason = "這個資料夾不是正式的檢測資料" if found else "這個資料夾沒有檢測資料庫"
+    raise InspectionDatabaseLocationError(
+        f"{reason}，已停止，沒有變更任何資料：\n"
+        f"  {root}\n正式資料在：\n  {paths.results}\n請拿掉 --result-root 再執行一次。"
+    )
 
 
 def resolve_review_manifest(

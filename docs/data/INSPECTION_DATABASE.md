@@ -11,8 +11,14 @@ metadata, avoiding duplicate image blobs.
 Existing result folders can be indexed once with:
 
 ```powershell
-python -m tools.rebuild_inspection_database --result-root Result
+python -m tools.rebuild_inspection_database
 ```
+
+The commands on this page find the station's Result folder themselves. Run them
+without `--result-root`. If that option names a folder without a database, or
+`yolo11_inference/Result` (the folder earlier manuals named), the command changes
+nothing, prints where the station's database is, and exits with code 2. A database lost from the station's own Result folder can still be
+restored or rebuilt there.
 
 The index contains:
 
@@ -56,13 +62,13 @@ being published.
 Create a manual backup:
 
 ```powershell
-python -m tools.maintain_inspection_data --result-root Result --backup-only
+python -m tools.maintain_inspection_data --backup-only
 ```
 
 Verify a backup without changing the active database:
 
 ```powershell
-python -m tools.restore_inspection_database --result-root Result --backup <backup-file>
+python -m tools.restore_inspection_database --backup <backup-file>
 ```
 
 To restore, first close every running inference GUI that uses this Result
@@ -70,7 +76,7 @@ directory. The restore command creates another safety backup of the current
 database before replacement:
 
 ```powershell
-python -m tools.restore_inspection_database --result-root Result --backup <backup-file> --confirm-application-closed
+python -m tools.restore_inspection_database --backup <backup-file> --confirm-application-closed
 ```
 
 ## Evidence retention
@@ -91,13 +97,13 @@ global:
 Preview cleanup candidates (no files are changed):
 
 ```powershell
-python -m tools.maintain_inspection_data --result-root Result
+python -m tools.maintain_inspection_data
 ```
 
 Apply the approved plan:
 
 ```powershell
-python -m tools.maintain_inspection_data --result-root Result --apply
+python -m tools.maintain_inspection_data --apply
 ```
 
 Only known image artifacts below the selected Result root are eligible.
@@ -148,7 +154,7 @@ Before releasing a station, run the storage, integrity, backup/restore, disk,
 and company-sync checks:
 
 ```powershell
-python -m tools.production_preflight --result-root Result --config config.yaml --backup-restore-drill --strict
+python -m tools.production_preflight --config config.yaml --backup-restore-drill --strict
 ```
 
 Warnings are release blockers in `--strict` mode. Use strict mode when company

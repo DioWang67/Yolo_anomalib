@@ -143,7 +143,6 @@ python -m tools.production_preflight `
 
 ```powershell
 python -m tools.production_preflight `
-  --result-root Result `
   --config config.yaml `
   --backup-restore-drill `
   --strict
@@ -753,8 +752,12 @@ Result/inspection_records.sqlite3
 歷史結果重建索引：
 
 ```powershell
-python -m tools.rebuild_inspection_database --result-root Result
+python -m tools.rebuild_inspection_database
 ```
+
+本章與第 12 章的指令會自己找到正式的 Result，不要加 `--result-root`。如果指定的
+資料夾沒有檢測資料庫，或是舊手冊寫的 `yolo11_inference\Result`，指令會停下來、不變更
+任何資料、顯示正式資料的位置，並以代碼 2 結束。正式 Result 的資料庫遺失時，仍可在原位置還原或重建。
 
 GUI Excel 匯出讀取 SQLite 一致性快照，分成摘要、明細、原因三張工作表。
 它不取代 SQLite、原圖或正式備份。
@@ -765,7 +768,6 @@ GUI Excel 匯出讀取 SQLite 一致性快照，分成摘要、明細、原因�
 
 ```powershell
 python -m tools.maintain_inspection_data `
-  --result-root Result `
   --backup-only
 ```
 
@@ -774,13 +776,13 @@ python -m tools.maintain_inspection_data `
 預設不自動刪圖。先執行 dry-run：
 
 ```powershell
-python -m tools.maintain_inspection_data --result-root Result
+python -m tools.maintain_inspection_data
 ```
 
 審核 JSON 候選後才可：
 
 ```powershell
-python -m tools.maintain_inspection_data --result-root Result --apply
+python -m tools.maintain_inspection_data --apply
 ```
 
 Apply 前會建立資料庫備份。工具只處理 Result 下已知影像 artifact，不刪除
@@ -792,16 +794,14 @@ SQLite metadata、review events、JSON、Excel 或 Result 外檔案。
 
 ```powershell
 python -m tools.restore_inspection_database `
-  --result-root Result `
-  --backup Result\database_backups\<backup>.sqlite3.bak
+  --backup ..\Result\database_backups\<backup>.sqlite3.bak
 ```
 
 確認所有使用同一 Result 的 GUI 都已關閉，再執行：
 
 ```powershell
 python -m tools.restore_inspection_database `
-  --result-root Result `
-  --backup Result\database_backups\<backup>.sqlite3.bak `
+  --backup ..\Result\database_backups\<backup>.sqlite3.bak `
   --confirm-application-closed
 ```
 
@@ -846,13 +846,13 @@ setx YOLO11_INSPECTION_SYNC_TOKEN "<IT issued token>"
 ### 13.3 管理與故障處理
 
 ```powershell
-python -m tools.inspection_sync_admin --result-root Result
+python -m tools.inspection_sync_admin
 ```
 
 先修復網路、憑證、Token 或 API 後，才重排 dead-letter：
 
 ```powershell
-python -m tools.inspection_sync_admin --result-root Result --retry-dead
+python -m tools.inspection_sync_admin --retry-dead
 ```
 
 不要為了清除紅色狀態直接刪除 outbox。完整伺服器契約與試點步驟見
@@ -881,7 +881,6 @@ python -m tools.inspection_sync_admin --result-root Result --retry-dead
 
 ```powershell
 python -m tools.production_preflight `
-  --result-root Result `
   --config config.yaml `
   --backup-restore-drill
 ```

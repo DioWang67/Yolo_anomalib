@@ -92,14 +92,14 @@ transaction open.
 Inspect status:
 
 ```powershell
-python -m tools.inspection_sync_admin --result-root Result
+python -m tools.inspection_sync_admin
 ```
 
 After IT fixes the endpoint, certificate, authentication, or server error,
 explicitly requeue dead-letter records:
 
 ```powershell
-python -m tools.inspection_sync_admin --result-root Result --retry-dead
+python -m tools.inspection_sync_admin --retry-dead
 ```
 
 ## Production rollout
