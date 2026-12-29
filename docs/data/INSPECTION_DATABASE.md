@@ -17,7 +17,8 @@ python -m tools.rebuild_inspection_database --result-root Result
 The index contains:
 
 - `inspections`: product, station, machine, work order, camera, model version,
-  artifact paths, current human review, and Training Set state.
+  the inspection release that judged the board, artifact paths, current human
+  review, and Training Set state.
 - `ai_predictions`: class, confidence, bounding box, and optional mask data.
 - `inspection_artifacts`: original, preprocessed, annotated, crop, mask, and
   heatmap paths.
@@ -33,6 +34,20 @@ runs an integrity check and applies registered migrations inside an exclusive
 transaction. An existing database is backed up before every migration. A
 database created by a newer application is rejected instead of being
 downgraded.
+
+`inspections.inspection_release` is added at startup without raising the schema
+version, so an application rolled back to 2.6.0 or earlier still opens the
+database and writes to it. The column holds one of:
+
+| Value | Meaning |
+| --- | --- |
+| `inspection-v1.0.10` (example) | The release that was active when the board was judged |
+| `UNRELEASED` | No release was active; the product's own files were used |
+| empty | Not recorded: written before this column existed, or by an older version |
+
+Old records are not filled in: which release judged them was never written down.
+The record's JSON also holds the release ID, under `model_info`. Neither value is
+sent to the company server.
 
 Backups are consistent SQLite online snapshots, so committed WAL records are
 included. They are written under `Result/database_backups` and verified before
@@ -115,6 +130,12 @@ FROM inspections
 WHERE review_outcome <> ''
 GROUP BY model_version
 ORDER BY model_version;
+
+-- Results by the inspection release that judged them
+SELECT inspection_release, status, COUNT(*) AS cases
+FROM inspections
+GROUP BY inspection_release, status
+ORDER BY inspection_release, status;
 ```
 
 Set `machine_id`, `station_id`, `work_order`, and `camera_id` in the active

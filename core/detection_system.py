@@ -43,6 +43,7 @@ from core.security import ensure_subpath, resolve_result_output_dir
 from core.services.camera_settle import SETTLE_DELAY_SECONDS, SETTLE_FRAMES, drop_stale_frames
 from core.services.color_checker import ColorCheckerService
 from core.services.color_override_loader import ColorOverrideLoader
+from core.services.inspection_database import UNRELEASED
 from core.services.inspection_release_models import InspectionRelease
 from core.services.inspection_release_store import (
     InspectionReleaseResolver,
@@ -971,9 +972,28 @@ class DetectionSystem:
                 run_logger.warning(
                     "Inference waited %.3fs for the single-flight guard", waited
                 )
-            return self._run_inference_locked(
+            release = getattr(self, "_active_inspection_release", None)
+            result = self._run_inference_locked(
                 frame, product, area, inference_type, run_logger
             )
+            self._stamp_inspection_release(result, release)
+            return result
+
+    @staticmethod
+    def _stamp_inspection_release(result: dict[str, Any], release: Any) -> None:
+        """Record which release judged this board, next to its model details.
+
+        Stamped at inference and never overwritten: storage runs later, when a
+        different release may already be active.
+        """
+        model_info = dict(result.get("model_info") or {})
+        if "inspection_release_version" in model_info:
+            return
+        model_info["inspection_release_id"] = release.release_id if release else ""
+        model_info["inspection_release_version"] = (
+            release.display_version if release else UNRELEASED
+        )
+        result["model_info"] = model_info
 
     def _run_inference_locked(
         self,
@@ -1096,6 +1116,10 @@ class DetectionSystem:
 
     def _run_save_steps(self, ctx, save_steps, *, cancel_cb=None) -> None:
         """Persist an already-finalized verdict without recomputing it."""
+        # Results built outside run_inference (a backend that raised) have no stamp.
+        self._stamp_inspection_release(
+            ctx.result, getattr(self, "_active_inspection_release", None)
+        )
         for step in save_steps:
             if self._is_canceled(cancel_cb):
                 ctx.status = "CANCELED"

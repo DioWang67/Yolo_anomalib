@@ -86,12 +86,12 @@ class InspectionRepository:
                 INSERT INTO inspections (
                     inspection_id, snapshot_path, timestamp, status, detector,
                     product, station, machine_id, work_order, camera_id,
-                    model_version, model_weights, inference_time,
+                    model_version, model_weights, inspection_release, inference_time,
                     decision_reasons_json, predictions_json, original_path,
                     preprocessed_path, annotated_path, heatmap_path,
                     crop_paths_json, mask_paths_json, created_at, updated_at
                 ) VALUES (
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                 )
                 ON CONFLICT(inspection_id) DO UPDATE SET
                     timestamp=excluded.timestamp,
@@ -104,6 +104,7 @@ class InspectionRepository:
                     camera_id=excluded.camera_id,
                     model_version=excluded.model_version,
                     model_weights=excluded.model_weights,
+                    inspection_release=excluded.inspection_release,
                     inference_time=excluded.inference_time,
                     decision_reasons_json=excluded.decision_reasons_json,
                     predictions_json=excluded.predictions_json,
@@ -128,6 +129,7 @@ class InspectionRepository:
                     str(equipment.get("camera_id") or ""),
                     str(model_info.get("model_version") or ""),
                     str(model_info.get("weights") or ""),
+                    str(model_info.get("inspection_release_version") or ""),
                     _optional_float(payload.get("inference_time")),
                     _json(payload.get("fail_reasons") or []),
                     _json(detections),

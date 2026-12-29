@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from core.services.inspection_database import UNRELEASED, release_column_sql
+
 _STATUS_FILTERS = frozenset({"", "PASS", "FAIL", "ERROR"})
 _MAX_RECORDS = 500
 HISTORY_TIMEZONE_NAME = "Asia/Taipei"
@@ -112,6 +114,7 @@ class InspectionHistoryRecord:
     annotated_path: str
     heatmap_path: str
     snapshot_path: str
+    inspection_release: str = ""
 
     @property
     def preview_path(self) -> str:
@@ -311,7 +314,7 @@ class InspectionHistoryService:
                 machine_id, work_order, camera_id, model_version,
                 inference_time, decision_reasons_json, review_outcome,
                 failure_category, original_path, annotated_path, heatmap_path,
-                snapshot_path
+                snapshot_path, {release_column_sql(connection)}
             FROM inspections
             {where_sql}
             ORDER BY timestamp DESC, inspection_id DESC
@@ -440,7 +443,18 @@ def _record_from_row(row: Mapping[str, Any]) -> InspectionHistoryRecord:
         annotated_path=str(row["annotated_path"] or ""),
         heatmap_path=str(row["heatmap_path"] or ""),
         snapshot_path=str(row["snapshot_path"] or ""),
+        inspection_release=str(row["inspection_release"] or ""),
     )
+
+
+def release_label(version: str, language: str) -> str:
+    """Describe a stored release, telling "none active" from "not recorded"."""
+    chinese = language == "zh"
+    if not version:
+        return "未記錄" if chinese else "Not recorded"
+    if version == UNRELEASED:
+        return "未發版" if chinese else "Not released"
+    return version
 
 
 def _parse_reasons(raw: Any) -> tuple[str, ...]:

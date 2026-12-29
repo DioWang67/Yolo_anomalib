@@ -11,6 +11,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA_VERSION = 3
+#: ``inspections.inspection_release`` when no release was active. An empty value
+#: means the record predates the column, which is not the same thing.
+UNRELEASED = "UNRELEASED"
 _BUSY_TIMEOUT_MS = 5_000
 
 
@@ -88,6 +91,10 @@ class InspectionDatabaseManager:
                     locked_version += 1
                     _write_schema_version(connection, locked_version)
                 _ensure_schema_objects(connection)
+                # Added without a new schema version: earlier applications refuse
+                # a newer version but work with a column they do not know, so the
+                # station can still be rolled back.
+                _ensure_inspection_columns(connection)
                 _backfill_sync_outbox(connection)
                 connection.commit()
                 _assert_integrity(connection, self.path)
@@ -306,6 +313,7 @@ def _ensure_schema_objects(connection: sqlite3.Connection) -> None:
             camera_id TEXT NOT NULL DEFAULT '',
             model_version TEXT NOT NULL DEFAULT '',
             model_weights TEXT NOT NULL DEFAULT '',
+            inspection_release TEXT NOT NULL DEFAULT '',
             inference_time REAL,
             decision_reasons_json TEXT NOT NULL DEFAULT '[]',
             predictions_json TEXT NOT NULL DEFAULT '[]',
@@ -417,17 +425,30 @@ def _ensure_schema_objects(connection: sqlite3.Connection) -> None:
             connection.execute(statement)
 
 
+def _inspection_columns(connection: sqlite3.Connection) -> set[str]:
+    rows = connection.execute("PRAGMA table_info(inspections)").fetchall()
+    return {str(row[1]) for row in rows}
+
+
+def release_column_sql(connection: sqlite3.Connection) -> str:
+    """Select the release, or a blank from a database not upgraded yet.
+
+    Read-only views can open the file before the first inspection adds the column.
+    """
+    if "inspection_release" in _inspection_columns(connection):
+        return "inspection_release"
+    return "'' AS inspection_release"
+
+
 def _ensure_inspection_columns(connection: sqlite3.Connection) -> None:
-    existing = {
-        str(row[1])
-        for row in connection.execute("PRAGMA table_info(inspections)").fetchall()
-    }
+    existing = _inspection_columns(connection)
     additions = {
         "machine_id": "TEXT NOT NULL DEFAULT ''",
         "work_order": "TEXT NOT NULL DEFAULT ''",
         "camera_id": "TEXT NOT NULL DEFAULT ''",
         "model_version": "TEXT NOT NULL DEFAULT ''",
         "model_weights": "TEXT NOT NULL DEFAULT ''",
+        "inspection_release": "TEXT NOT NULL DEFAULT ''",
         "inference_time": "REAL",
         "decision_reasons_json": "TEXT NOT NULL DEFAULT '[]'",
         "predictions_json": "TEXT NOT NULL DEFAULT '[]'",

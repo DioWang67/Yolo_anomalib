@@ -739,6 +739,17 @@ Result/inspection_records.sqlite3
 啟動時會做 integrity check、版本化 migration，並在 migration 前備份。
 檢測與複核更新和 outbox revision 在同一交易提交。
 
+每筆檢測都記錄判定當下生效的檢測發版（`inspections.inspection_release`，紀錄頁
+與 Excel 顯示為`檢測發版`）：
+
+| 顯示 | 資料庫的值 | 意義 |
+| --- | --- | --- |
+| `inspection-v1.0.10`（例） | 版本名稱 | 用這一版發版判的 |
+| 未發版 | `UNRELEASED` | 當時沒有生效的發版，用產品自己的設定判的 |
+| 未記錄 | 空白 | 這個欄位出現之前的紀錄，或由舊版程式寫入；不會回填 |
+
+加這個欄位不會改 schema 版本，程式退回 2.6.0 仍可開啟並寫入同一個資料庫。
+
 歷史結果重建索引：
 
 ```powershell

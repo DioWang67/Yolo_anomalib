@@ -123,9 +123,9 @@ def test_excel_report_exports_all_filtered_rows_and_summary(
     assert details.max_row == 3
     assert details["B2"].value == "2026-07-28 18:00:00"
     assert details["C2"].value == "NG"
-    assert details["L2"].value == "MISSING"
-    assert details["O2"].hyperlink is not None
-    assert details.auto_filter.ref == "A1:R3"
+    assert details["M2"].value == "MISSING"
+    assert details["P2"].hyperlink is not None
+    assert details.auto_filter.ref == "A1:S3"
 
     reasons = {
         row[0]: row[1]
@@ -178,6 +178,21 @@ def test_excel_report_rejects_invalid_destination(
         )
 
 
+def test_detail_columns_are_wide_enough_and_the_header_stays_visible(
+    tmp_path: Path,
+) -> None:
+    destination = tmp_path / "widths.xlsx"
+    InspectionExcelReportService(tmp_path / "missing.sqlite3").export(
+        destination, InspectionHistoryFilters()
+    )
+
+    details = load_workbook(destination)["檢測明細"]
+    assert details["L1"].value == "檢測發版"
+    assert details.column_dimensions["B"].width == 21
+    assert details.column_dimensions["L"].width == 22
+    assert details.freeze_panes == "A2"
+
+
 def test_excel_report_escapes_untrusted_formula_text(tmp_path: Path) -> None:
     database_path = tmp_path / "inspection_records.sqlite3"
     repository = InspectionRepository(database_path)
@@ -200,7 +215,7 @@ def test_excel_report_escapes_untrusted_formula_text(tmp_path: Path) -> None:
     workbook = load_workbook(destination, data_only=False)
     assert workbook["報表摘要"]["B4"].value == "'=2+2"
     assert workbook["檢測明細"]["D2"].value == "'=2+2"
-    assert workbook["檢測明細"]["L2"].value == "'@SUM(A1:A2)"
+    assert workbook["檢測明細"]["M2"].value == "'@SUM(A1:A2)"
 
 
 def test_excel_report_cancellation_leaves_no_partial_file(
