@@ -7,7 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Confirmed cases whose boxes do not match the product no longer go straight to
+  training. "確認 NG" says the board is bad, not that every part has a box: in
+  a replay of 120 frames from 32 boards the model had not been trained on, 41
+  drafts missed a box, had one too many or a wrong class, and the export would
+  have trained on each of them as it was. (The replay confirmed all 120. On the
+  page 35 of them can take this path, 4 of them with a wrong draft: 72 failed
+  the color check, which feeds colors only, and the model passed 13.)
+  The export now compares the saved boxes
+  with the product's `expected_items` (as recorded with that inspection) and
+  sends a case that differs to the annotation tool
+  (`label_counts_differ_from_product`). The review list shows it under 需要補標
+  with 框數和產品設定不同. The other 79 drafts take the same path as before,
+  with identical labels.
+- The pending manifest carries `expected_class_counts_json`, so the training
+  project compares the saved label with the same setting. Products without
+  `expected_items` are handled as before, and the submission message says how
+  many images were not checked, whether they train directly or are labelled
+  first.
+- Submitting a 確認 NG case again whose label a person already corrected keeps
+  that label; its saved detections still miss the box and are not asked about
+  again. A case saved as 要修正 is still withdrawn and labelled again when it is
+  submitted again, as before; the earlier label is kept in
+  `.operator_handoff/superseded_ready`.
+
+  Needs Yolo11_auto_train with the matching change for the question after
+  annotation; an older one ignores the new column.
+
+- The review page has a button for a bad board that the AI judged correctly:
+  確認 NG (N). Such a case trains directly if every part is boxed and is
+  annotated first if not. Since the page was reduced to PASS / FAIL / 略過 it
+  could only be skipped or saved as an error of the AI. A board that also failed
+  the color check goes to color calibration only, as before. The button is grey
+  where the AI passed the board or boxed nothing, and says why. The case is saved
+  as `fail` + `confirmed_ng` without a `failure_category`; every other `fail`
+  still needs one.
+
 ### Changed
+- FAIL on the review page is now 要修正 (AI 判錯，或框不對), and its reason has to
+  be chosen. It used to start at 誤判／過殺, so pressing FAIL and saving recorded
+  a bad board as good and sent it to annotation; that happened to all 5 images of
+  the trial on 2026-12-28. The reason of the previous image is no longer carried
+  over to the next one either. The text below the reason says in plain words what
+  happens to the image; it used to list internal codes.
 - Dependency pins from Dependabot, merged 2026-12-24 with no code change:
   - flatbuffers 25.12.19 → 26.12.11 (#111). A dependency of onnxruntime, used
     only by its quantization and ORT-format tools; inference does not import it.
@@ -23,6 +66,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   packages that need numpy 2, so it could never install (#108: imagecodecs in a
   54-package group; #110: pandas 3; both closed). Regular upgrades move with
   the numpy 2 / ML-stack upgrade.
+
+### Fixed
+- The review page no longer calls a board a color failure because of a box the
+  inspection had dropped. When the duplicate filter removes a box, the
+  inspection passes the board's colors again but keeps the failed item as
+  evidence; the page counted that item, so such a board could only be sent to
+  color calibration, with a box nobody uses any more. `has_color_failure` now
+  follows the recorded verdict and reads the items only where there is none. In
+  the replay this was 15 frames, now offered as an ordinary NG. The inspection
+  itself does not change.
+- A retraining job paused at the labels can be resumed as often as needed from
+  the same progress page; 開啟／繼續補標 used to stay grey after the first time.
+  A stop requested before the resume no longer blocks 安全停止補訓 either.
+- The 模型補訓 page shows how many images still need labels when a job stopped
+  there. It said 標註完成 and reported the training as failed.
 
 ### Documentation
 - Correct the earlier Cable1/A PatchCore result (AUROC 0.983-0.987, "separates

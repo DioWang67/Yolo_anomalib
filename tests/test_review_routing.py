@@ -166,3 +166,43 @@ def test_rule_failure_is_not_misreported_as_threshold_failure():
 
     assert has_threshold_color_failure(row) is False
     assert "另有顏色規則未過" in color_summary(row)
+
+
+def _duplicate_removed(**overrides):
+    """A board whose only failed color belongs to a box the inspection dropped."""
+    return {
+        "decision_reasons": "SEQUENCE_MISMATCH",
+        "color_failure_count": "1",
+        "color_result_json": json.dumps(
+            {
+                "is_ok": True,
+                "status": "evaluated",
+                "items": [
+                    {"index": 0, "class_name": "Orange", "is_ok": True},
+                    {"index": 1, "class_name": "Red", "is_ok": False},
+                ],
+            }
+        ),
+        **overrides,
+    }
+
+
+def test_the_color_of_a_removed_duplicate_box_is_not_a_color_failure():
+    """The inspection keeps the item as evidence but passed the board's colors."""
+    assert has_color_failure(_duplicate_removed()) is False
+
+
+def test_the_color_verdict_of_the_inspection_decides():
+    failed = json.dumps({"is_ok": False, "items": []})
+
+    assert has_color_failure(_duplicate_removed(color_result_json=failed)) is True
+    assert (
+        has_color_failure(_duplicate_removed(decision_reasons="COLOR_MISMATCH"))
+        is True
+    )
+
+
+def test_without_a_color_verdict_the_failed_items_still_count():
+    items = json.dumps({"items": [{"class_name": "Red", "is_ok": False}]})
+
+    assert has_color_failure({"color_result_json": items}) is True

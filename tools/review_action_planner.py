@@ -35,6 +35,10 @@ DETECTION_PRESENT = "present"
 DETECTION_ABSENT = "absent"
 DETECTION_UNKNOWN = "unknown"
 
+# Why a board cannot be confirmed as "bad, and the AI was right".
+CONFIRM_NG_AI_PASSED = "ai_passed"
+CONFIRM_NG_NO_BOX = "no_box"
+
 SKIP_UNJUDGEABLE = "unjudgeable"
 SKIP_IMAGE_QUALITY = "image_quality"
 SKIP_EQUIPMENT_LIGHTING = "equipment_lighting"
@@ -79,6 +83,31 @@ def plan_pass(record: Mapping[str, Any]) -> ReviewActionPlan:
         updates = {**plan.updates, "product_verdict": "ng"}
         return _finalize_plan(record, "pass", label, updates)
     return plan
+
+
+def confirm_ng_obstacle(record: Mapping[str, Any]) -> str:
+    """Return why the AI cannot have been right about a bad board, or ``""``.
+
+    A board the AI passed, or on which it found nothing, was missed.
+    """
+    if str(record.get("status") or "").strip().upper() == "PASS":
+        return CONFIRM_NG_AI_PASSED
+    if not has_color_failure(record) and detection_state(record) == DETECTION_ABSENT:
+        return CONFIRM_NG_NO_BOX
+    return ""
+
+
+def plan_confirm_ng(record: Mapping[str, Any]) -> ReviewActionPlan:
+    """Plan "the board is bad and the AI was right".
+
+    A board that also failed the color check goes to color calibration only,
+    like every other answer about colors.
+    """
+    obstacle = confirm_ng_obstacle(record)
+    if obstacle:
+        raise ValueError(f"The operator cannot confirm this case as NG: {obstacle}")
+    label = "color_confirmed_ng" if has_color_failure(record) else "confirmed_ng"
+    return _build_plan(record, outcome="fail", label=label)
 
 
 def plan_fail(

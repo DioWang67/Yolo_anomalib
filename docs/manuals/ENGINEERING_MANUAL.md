@@ -494,11 +494,27 @@ models/<product>/<area>/<type>/
 | 人工結果 | 路由 |
 | --- | --- |
 | 框正確的確認 NG、確認空圖 | YOLO 直接訓練 |
+| 確認 NG，但各類別框數和 `expected_items` 不同 | LabelImg 補標，並逐張確認後進 YOLO |
+| 確認 NG，但顏色檢查也沒過 | 只進顏色校正資料（`color_confirmed_ng`），不進 YOLO |
 | 漏檢、誤檢、錯框、錯類 | LabelImg 補標後進 YOLO |
-| 顏色確認 NG／顏色誤殺 | 顏色校正資料 |
+| 顏色誤殺 | 顏色校正資料 |
 | 純位置誤殺 | 位置 Golden OK |
 | 只有 `POSITION_SHIFT` 的確認 NG | 位置 Golden NG |
 | 模糊、過曝、遮擋、無法判定 | 保留稽核，不送訓 |
+
+複核畫面的`確認 NG`存成 `review_outcome=fail`、`review_label=confirmed_ng`，`failure_category`
+留空：AI 判對時沒有「AI 錯在哪」可填。其他 `fail` 仍必須有原因。
+
+框數核對用的是該次檢測快照裡的 `expected_items`，和檢測的數量檢查是同一份設定，沒有
+另外的門檻。快照沒有這個產品的 `expected_items` 時不核對，送出訊息會寫「沒有檢查框數：
+N 張」，直接訓練和送補標的都算在內。`確認 NG`的影像已經有人工標註（`verified_annotation`）時，
+重新送出不再核對，保留人工標註；用`要修正`送出的影像重新送出時照舊撤銷並要求重標，舊標註備份在
+`.operator_handoff/superseded_ready/`。核對只看數量，看不出顏色互換但數量相同的標註。操作員選「照用」的紀錄在訓練端
+工作資料夾的 `label_count_confirmations.jsonl`；有人改過框的紀錄在同資料夾的 `label_corrections.jsonl`，
+`確認 NG` 的影像要在裡面才算「有修正」，會啟動補訓。
+
+「顏色檢查也沒過」看的是該次檢測的整體顏色判定。檢測拿掉重複框時會重算這個判定，被拿掉的框只留在
+明細當紀錄，不算顏色沒過；沒有整體判定的舊紀錄才看明細。
 
 同一影像以 SHA-256 穩定識別，重複提交不重複累積；人工改判會撤銷過時的
 raw/label。詳細語意見

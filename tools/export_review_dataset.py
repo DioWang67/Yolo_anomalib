@@ -32,6 +32,11 @@ from core.services.production_rules import resolve_production_rules
 from core.station_data import resolve_inference_path_contract
 from core.training_batch_version import validate_training_batch_version
 from tools.color_feedback import export_color_feedback
+from tools.label_counts import (
+    LABEL_COUNT_REASON,
+    expected_class_counts,
+    label_class_counts,
+)
 from tools.process_liveness import is_process_active
 from tools.retraining_workspaces import load_retraining_workspace
 from tools.review_routing import action_route
@@ -56,6 +61,8 @@ DEFAULT_LABELS = {
 }
 
 HOLD_LABELS = {"confirmed_ok", "uncertain", "image_quality_issue"}
+# Reviews whose saved boxes become labels without passing the annotation tool.
+SNAPSHOT_LABELS = frozenset({"confirmed_ng", "position_false_reject"})
 MISSING_LABEL_BASELINE = "missing"
 SNAPSHOT_DUPLICATE_IOU_THRESHOLD = 0.90
 logger = logging.getLogger(__name__)
@@ -165,6 +172,9 @@ class OperatorHandoffReport:
     color_case_count: int = 0
     color_manifest_paths: tuple[Path, ...] = ()
     batch_version: str = ""
+    #: Cases whose boxes nobody can compare with the product, because it lists
+    #: no expected parts: neither here nor later in the annotation tool.
+    label_counts_unchecked: int = 0
 
 
 @dataclass(frozen=True)
@@ -395,9 +405,10 @@ def export_operator_handoff(
                     area=version_area,
                     batch_version=requested_batch_version,
                 )
+        detection_rows = _without_corrected_cases(review_rows, output_root)
         allowed_ready_rows, deduplication_records = (
             _preflight_ready_canonical_selection(
-                review_rows,
+                detection_rows,
                 manifest_path=manifest_path,
                 output_root=output_root,
                 approved_selections=approved_annotation_selections,
@@ -408,7 +419,8 @@ def export_operator_handoff(
             source_manifest=manifest_path,
             output_root=output_root,
         )
-        for row_index, row in enumerate(review_rows, start=1):
+        label_counts_unchecked = 0
+        for row_index, row in enumerate(detection_rows, start=1):
             review_label = str(row.get("review_label") or "").strip()
             if not review_label:
                 skipped_count += 1
@@ -423,9 +435,15 @@ def export_operator_handoff(
                 continue
             if route == "both":
                 review_label = str(row.get("detection_verdict") or "").strip()
-            if review_label in {"confirmed_ng", "position_false_reject"}:
+            if needs_label_count_review(row):
+                updates.append(
+                    ("pending", _export_pending_row(row, output_root, LABEL_COUNT_REASON))
+                )
+                continue
+            if review_label in SNAPSHOT_LABELS:
                 if row_index not in allowed_ready_rows:
                     continue
+                label_counts_unchecked += not _label_counts_known(row)
                 item, reason = _export_snapshot_verified_row(
                     row, row_index, manifest_path, output_root
                 )
@@ -461,6 +479,7 @@ def export_operator_handoff(
                     "wrong_box": "box_geometry_requires_correction",
                     "wrong_class": "wrong_class_requires_correction",
                 }[review_label]
+                label_counts_unchecked += not _label_counts_known(row)
                 updates.append(
                     (
                         "pending",
@@ -582,6 +601,7 @@ def export_operator_handoff(
                 color_case_count=color_feedback.case_count,
                 color_manifest_paths=color_feedback.manifest_paths,
                 batch_version=str(existing_payload.get("batch_version") or ""),
+                label_counts_unchecked=label_counts_unchecked,
             )
 
         if selected_workspace is not None and selected_workspace.state != "draft":
@@ -718,6 +738,7 @@ def export_operator_handoff(
         color_case_count=color_feedback.case_count,
         color_manifest_paths=color_feedback.manifest_paths,
         batch_version=normalized_batch_version,
+        label_counts_unchecked=label_counts_unchecked,
     )
 
 
@@ -1071,6 +1092,37 @@ def _export_verified_empty_row(
     )
 
 
+def needs_label_count_review(row: Mapping[str, Any]) -> bool:
+    """Return whether a confirmed case has other boxes than the product has parts.
+
+    Confirming NG says the board is bad; it does not say that every part has a
+    box. Such a case goes to the annotation tool instead of training on labels
+    that leave a part out. Unknown expected counts or class names answer
+    ``False``: there is nothing to compare with.
+    """
+    if str(row.get("review_label") or "").strip() not in SNAPSHOT_LABELS:
+        return False
+    if not _label_counts_known(row):
+        return False
+    class_names = _json_string_list(row.get("class_names_json"))
+    lines = _snapshot_yolo_label_lines(
+        str(row.get("detections_json") or ""), class_names=class_names
+    )
+    return label_class_counts(lines, class_names) != expected_class_counts(row)
+
+
+def _label_counts_known(row: Mapping[str, Any]) -> bool:
+    """Return whether the saved boxes can be compared with the product at all."""
+    return bool(
+        expected_class_counts(row) and _json_string_list(row.get("class_names_json"))
+    )
+
+
+def _expected_counts_json(row: Mapping[str, Any]) -> str:
+    counts = expected_class_counts(row)
+    return json.dumps(counts, ensure_ascii=False, separators=(",", ":")) if counts else ""
+
+
 def prepare_ready_review_item(
     row: dict[str, str],
     *,
@@ -1087,7 +1139,7 @@ def prepare_ready_review_item(
     """
     values = {str(key): str(value or "") for key, value in row.items()}
     review_label = str(values.get("review_label") or "").strip()
-    if review_label in {"confirmed_ng", "position_false_reject"}:
+    if review_label in SNAPSHOT_LABELS:
         return _export_snapshot_verified_row(
             values,
             row_index,
@@ -1171,6 +1223,7 @@ def _export_pending_row(
         "output_label": output_label,
         "label_baseline_sha256": label_baseline_sha256,
         "config_snapshot_path": str(row.get("config_snapshot_path") or ""),
+        "expected_class_counts_json": _expected_counts_json(row),
     }
 
 
@@ -1206,6 +1259,7 @@ def _materialize_pending_rows(pending_rows: list[dict[str, str]]) -> None:
                 "box_geometry_requires_correction",
                 "wrong_class_requires_correction",
                 "operator_uncertain_requires_review",
+                LABEL_COUNT_REASON,
             } and not output_label.exists():
                 draft_lines = _snapshot_yolo_label_lines(
                     str(row.get("detections_json") or ""),
@@ -1925,6 +1979,38 @@ def _approved_annotation_preference(
     return None
 
 
+def _without_corrected_cases(
+    review_rows: list[dict[str, str]], output_root: Path
+) -> list[dict[str, str]]:
+    """Leave out cases whose boxes a person already corrected for training.
+
+    Submitting such a case again brings its first detections back, still with
+    the wrong number of boxes. Asking about those would withdraw the finished
+    label and lose the operator's work, so the case stays as it is.
+    """
+    targets = {
+        (str(row.get("product") or "unknown"), str(row.get("area") or "unknown"))
+        for row in review_rows
+    }
+    corrected = {
+        _state_key(item)
+        for product, area in targets
+        for item in _read_export_manifest(_target_manifest(output_root, product, area))
+        if item.annotation_status == "verified_annotation"
+        and Path(item.output_label).is_file()
+    }
+    return [
+        row
+        for row in review_rows
+        if not (
+            str(row.get("training_selected") or "1") != "0"
+            and needs_label_count_review(row)
+            and _state_key(_export_pending_row(row, output_root, LABEL_COUNT_REASON))
+            in corrected
+        )
+    ]
+
+
 def _preflight_ready_canonical_selection(
     review_rows: list[dict[str, str]],
     *,
@@ -1959,7 +2045,7 @@ def _preflight_ready_canonical_selection(
                 "false_negative",
                 "wrong_box",
                 "wrong_class",
-            }:
+            } or needs_label_count_review(row):
                 pending = _export_pending_row(
                     row,
                     output_root,
@@ -1978,7 +2064,7 @@ def _preflight_ready_canonical_selection(
             # image SHA-256 and normalized label text only. Copying the image
             # into a throwaway tree would double the I/O of every submission
             # while the export lock is held, so only the label is materialized.
-            if review_label in {"confirmed_ng", "position_false_reject"}:
+            if review_label in SNAPSHOT_LABELS:
                 item, _reason = _export_snapshot_verified_row(
                     row,
                     row_index,
@@ -2689,6 +2775,7 @@ def _write_pending_manifest(path: Path, rows: list[dict[str, str]]) -> None:
         "output_label",
         "label_baseline_sha256",
         "config_snapshot_path",
+        "expected_class_counts_json",
     ]
     temporary: Path | None = None
     try:

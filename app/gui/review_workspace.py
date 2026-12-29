@@ -39,7 +39,10 @@ from app.gui.async_image_service import (
     AsyncImageService,
     ImageLoadResult,
 )
+from tools.review_action_planner import ReviewActionPlan
 from tools.review_workflow import (
+    ProductVerdict,
+    RequiredAction,
     WorkflowState,
     blocking_violations,
     derive_review_semantics,
@@ -54,6 +57,39 @@ THUMBNAIL_STATE_ROLE = Qt.UserRole + 3
 THUMBNAIL_REQUESTED_ROLE = Qt.UserRole + 4
 IMAGE_SHA_ROLE = Qt.UserRole + 5
 THUMBNAIL_PREFETCH_ITEMS = 12
+_BOARD_TEXT = {
+    ProductVerdict.OK: ("正常", "good"),
+    ProductVerdict.NG: ("不良", "bad"),
+    ProductVerdict.UNKNOWN: ("無法判定", "cannot be judged"),
+}
+_AI_TEXT = {
+    "confirmed_ng": ("判對", "was right"),
+    "color_confirmed_ng": ("判對", "was right"),
+    "false_positive": ("過殺，把好的判成不良", "rejected a good board"),
+    "color_false_reject": ("顏色判得太嚴", "was too strict about the color"),
+    "false_negative": ("漏判", "missed something"),
+    "wrong_box": ("框的位置或數量不對", "has wrong boxes"),
+    "wrong_class": ("類別判錯", "chose the wrong class"),
+}
+_NEXT_STEP_TEXT = {
+    RequiredAction.ANNOTATION: (
+        "開標註工具修正框，再加入訓練",
+        "correct the boxes in the annotation tool, then train",
+    ),
+    RequiredAction.CLASS_FIX: (
+        "開標註工具修正類別，再加入訓練",
+        "correct the class in the annotation tool, then train",
+    ),
+    RequiredAction.COLOR_CALIBRATION: (
+        "只用來校正顏色，不加入訓練",
+        "color calibration only, no training",
+    ),
+    RequiredAction.EXCLUDE: ("不加入訓練", "not used for training"),
+    RequiredAction.NONE: (
+        "直接加入訓練；框數和產品設定不同時先補標",
+        "train directly, or annotate first if a part has no box",
+    ),
+}
 _PLACEHOLDER_ICONS: dict[tuple[str, int, int], QIcon] = {}
 PENDING_STATES = frozenset(
     {WorkflowState.NEW, WorkflowState.SELECTED, WorkflowState.IN_REVIEW}
@@ -170,6 +206,20 @@ def build_review_details(
         )
     )
     return ReviewDetailsViewModel(ai_summary, metadata_summary, semantics_summary)
+
+
+def describe_review_plan(plan: ReviewActionPlan, *, language: str) -> str:
+    """Say in the operator's words what saving this answer means and does."""
+    column = 0 if str(language).lower().startswith("zh") else 1
+    semantics = plan.semantics
+    unknown = _BOARD_TEXT[ProductVerdict.UNKNOWN]
+    values = (
+        _BOARD_TEXT[semantics.product_verdict][column],
+        _AI_TEXT.get(plan.review_label, unknown)[column],
+        _NEXT_STEP_TEXT.get(semantics.required_action, unknown)[column],
+    )
+    titles = (("板子：", "AI：", "接下來："), ("Board: ", "AI: ", "Next: "))[column]
+    return "\n".join(title + value for title, value in zip(titles, values, strict=True))
 
 
 class ReviewThumbnailPanel(QWidget):

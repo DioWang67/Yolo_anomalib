@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import (
 from app.gui import theme
 from app.gui.dialog_geometry import configure_responsive_dialog
 from app.gui.hover_help import HoverHelpBadge
+from tools.export_review_dataset import needs_label_count_review
 from tools.review_routing import action_route
 
 DIRECT_TRAIN_LABELS = {
@@ -533,9 +534,10 @@ class TrainingBatchDialog(QDialog):
             for row_index, row in self.entries:
                 review_label = str(row.get("review_label") or "")
                 route = action_route(row)
+                boxes_differ = needs_label_count_review(row)
                 if route == "color":
                     category = "color"
-                elif route == "both":
+                elif route == "both" or boxes_differ:
                     category = "annotation"
                 elif review_label in DIRECT_TRAIN_LABELS:
                     category = "direct"
@@ -558,6 +560,12 @@ class TrainingBatchDialog(QDialog):
                     + "\n"
                     + self._text(*action_labels)
                     + "\n"
+                    + (
+                        self._text("框數和產品設定不同", "Box count differs from product")
+                        + "\n"
+                        if boxes_differ
+                        else ""
+                    )
                     + str(row.get("timestamp") or "")
                 )
                 item.setData(BASE_TEXT_ROLE, item.text())

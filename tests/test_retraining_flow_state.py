@@ -224,3 +224,14 @@ def test_draft_candidate_with_drift_says_so() -> None:
 
     assert "規則和目前產線不同" in view.steps[3].summary
     assert "conf_thres" in view.steps[3].summary
+
+
+@pytest.mark.parametrize("state", ["cancelled", "failed", "unresponsive"])
+def test_a_job_that_stopped_with_labels_missing_waits_at_the_labels(state: str) -> None:
+    """Saying 標註完成 there hides the only thing left to do."""
+    view = _flow(_Job(state, ready_count=12, pending_count=5, message="補標已暫停"))
+
+    assert _statuses(view) == [DONE, BLOCKED, TODO, TODO, TODO]
+    assert "5" in view.steps[1].summary
+    assert "補標已暫停" in view.steps[1].summary
+    assert view.focus_step == 2
