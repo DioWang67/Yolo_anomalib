@@ -1306,6 +1306,7 @@ class ControlPanel(QGroupBox):
         )
         retraining_layout.addWidget(self.training_workspace_btn)
 
+        self._training_workbench_state = "idle"
         self.training_workbench_btn = QPushButton("Training Workbench")
         self.training_workbench_btn.setObjectName("secondaryAction")
         self.training_workbench_btn.clicked.connect(
@@ -1579,6 +1580,16 @@ class ControlPanel(QGroupBox):
     # ------------------------------------------------------------------
     # Public helpers called by main_window
     # ------------------------------------------------------------------
+
+    def set_training_workbench_state(self, state: str) -> None:
+        """Show whether the training tool is closed, on its way or open."""
+        self._training_workbench_state = state
+        label = {
+            "opening": "training_workbench_opening",
+            "open": "training_workbench_opened",
+        }.get(state, "training_workbench_open")
+        self.training_workbench_btn.setText(tr(self._language, label))
+        self.training_workbench_btn.setEnabled(state != "opening")
 
     def engineering_focus_widgets(self) -> tuple[QWidget, ...]:
         """Return engineering controls in their visual keyboard order."""
@@ -1984,9 +1995,7 @@ class ControlPanel(QGroupBox):
         self.training_workspace_btn.setToolTip(
             tr(self._language, "training_workspace_open_hint")
         )
-        self.training_workbench_btn.setText(
-            tr(self._language, "training_workbench_open")
-        )
+        self.set_training_workbench_state(self._training_workbench_state)
         self.training_workbench_btn.setToolTip(
             tr(self._language, "training_workbench_open_hint")
         )

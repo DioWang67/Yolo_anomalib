@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The 訓練工具 button on the engineering page shows what happens after it is
+  pressed. The training tool needs 9 to 13 seconds to open and the button used to
+  show nothing, so people pressed it again and opened several. Now it is grey and
+  reads 開啟中…約 10 秒 while the tool starts, then 訓練工具（已開啟）; pressing
+  it again brings that window to the front instead of opening another one. If the
+  tool does not open, a window gives the launcher's reason without blocking the
+  inspection; it used to go to the log only. Needs the Yolo11_auto_train version
+  after 0.9.0, which reports its window. With 0.9.0 and older the button becomes
+  usable again after 60 seconds.
+
+### Fixed
+- Chinese Windows messages from the training tool are readable in its log lines
+  and in the new failure window. The tool wrote them in the system's code page
+  and they were read as UTF-8.
+
 ## [2.7.0] - 2026-12-29
 
 MINOR on 2.6.0, cut the day #128 merged. Every new inspection record names the

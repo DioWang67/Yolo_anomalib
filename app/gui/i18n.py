@@ -52,6 +52,8 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         ),
         "training_launch_failed": "Failed to start retraining",
         "training_workbench_open": "Training Workbench",
+        "training_workbench_opening": "Opening… about 10 s",
+        "training_workbench_opened": "Training Workbench (open)",
         "training_workbench_open_hint": (
             "Open the full training tool (annotation, config, color baseline) "
             "in its own window"
@@ -739,6 +741,8 @@ TRANSLATIONS: dict[LanguageCode, dict[str, str]] = {
         ),
         "training_launch_failed": "補訓啟動失敗",
         "training_workbench_open": "訓練工具",
+        "training_workbench_opening": "開啟中…約 10 秒",
+        "training_workbench_opened": "訓練工具（已開啟）",
         "training_workbench_open_hint": "開啟完整訓練工具（標註／設定／色彩基準），獨立視窗",
         "training_workbench_launch_failed": "訓練工具開啟失敗",
         "history_page_title": "檢測紀錄",
