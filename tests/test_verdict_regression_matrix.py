@@ -370,36 +370,17 @@ def _anomalib_config() -> DetectionConfig:
     return config
 
 
-def test_fusion_yolo_only_fallback_normalizes_bare_fail_at_the_boundary():
-    """Model layers speak ``FAIL``; everything downstream is promised
-    ``DETECTION_FAIL``.
-
-    Fusion used to return before that translation, so its YOLO-only fallback
-    leaked a bare ``FAIL`` into the pipeline, GUI and storage.
-    """
+def test_fusion_without_its_anomaly_model_does_not_judge_the_board():
+    """Half a fusion check is not a verdict, whatever YOLO found."""
     config = _yolo_config()
-    system = _make_system(
-        config,
-        model_manager=_FakeModelManager(
-            {
-                # No anomalib engine -> FusionInferenceRunner falls back to YOLO.
-                "yolo": _FakeEngine(
-                    {
-                        "status": "FAIL",
-                        "detections": [],
-                        "missing_items": ["Red"],
-                        "unexpected_items": [],
-                    }
-                )
-            }
-        ),
-    )
+    yolo = _FakeEngine({"status": "PASS", "detections": [], "missing_items": []})
+    system = _make_system(config, model_manager=_FakeModelManager({"yolo": yolo}))
 
     result = system._run_inference_locked(
         np.zeros((8, 8, 3), dtype=np.uint8), "P", "A", "fusion", LOGGER
     )
 
-    assert result["status"] == "DETECTION_FAIL"
+    assert result["status"] == "INFERENCE_ERROR"
 
 
 def test_yolo_backend_bare_fail_is_still_normalized():

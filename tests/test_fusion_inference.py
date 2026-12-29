@@ -51,7 +51,7 @@ def test_fusion_returns_error_when_yolo_engine_is_missing():
     assert "YOLO model not loaded" in result["error"]
 
 
-def test_fusion_falls_back_to_yolo_when_anomalib_engine_is_missing():
+def test_fusion_returns_error_when_anomalib_engine_is_missing():
     frame = np.zeros((8, 8, 3), dtype=np.uint8)
     yolo_engine = FakeEngine({"status": "PASS", "detections": [{"class": "led"}]})
     runner = FusionInferenceRunner(
@@ -62,9 +62,9 @@ def test_fusion_falls_back_to_yolo_when_anomalib_engine_is_missing():
 
     result = runner.run(frame, "LED", "A", MagicMock())
 
-    assert result["status"] == "PASS"
-    assert result["detections"] == [{"class": "led"}]
-    assert yolo_engine.calls[0]["kwargs"] == {"force": True}
+    assert result["status"] == "INFERENCE_ERROR"
+    assert "Anomalib model not loaded" in result["error"]
+    assert yolo_engine.calls == []
 
 
 def test_fusion_merges_failure_status_and_calls_anomalib_path_adjuster():

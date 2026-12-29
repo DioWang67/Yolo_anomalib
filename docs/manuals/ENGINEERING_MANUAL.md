@@ -458,12 +458,21 @@ models/<product>/<area>/<type>/
 - `imgsz`、`conf_thres`、`iou_thres`；
 - `expected_items`；
 - `pipeline`與各 `steps`；
-- 位置、顏色與 fail-closed 行為；
+- 位置、顏色與 fail-closed 行為（檢查沒有做成時判 ERROR 或 NG，見下方）；
 - `defect_coverage` 的已涵蓋／未涵蓋缺陷；
 - `calibration.target_luma`：新產品沒有這一項，第一次用相機開線時會被擋，要在
   Golden Sample 上設定目標亮度（第 5.6 節）。
 
 3. 確保產品、工位、類別名稱與順序在推論、訓練與部署 manifest 中完全一致。
+
+檢查沒有做成時，不會判 PASS：
+
+| 情況 | 結果 |
+| --- | --- |
+| 模型沒有回傳判定，或回傳不認得的判定 | ERROR |
+| 異常分數缺少、不是數字、NaN 或無限大 | ERROR |
+| 融合模式的異常模型沒有載入（以前改用 YOLO 單獨判定） | ERROR |
+| 位置檢測的設定讀不到（以前當成沒有啟用） | NG |
 4. 執行產品 readiness gate。
 5. 以 Golden OK、已知 NG 及整班 dry run 驗收。
 6. 保存接受報告與回滾版本。

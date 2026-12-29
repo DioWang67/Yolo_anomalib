@@ -31,6 +31,7 @@ import cv2
 import numpy as np
 
 from core.anomalib_station_input import check_input_transform
+from core.result_adapter import require_anomaly_score
 from core.services.results.path_manager import ResultPathManager
 from core.station_data import load_station_data_paths
 
@@ -395,11 +396,10 @@ def _process_prediction(
     try:
         model_key: ModelKey = (product, area)
         threshold = _thresholds.get(model_key, 0.5)
-        anomaly_score_raw = pred.get("pred_scores", 0.0)
-        if anomaly_score_raw is not None and hasattr(anomaly_score_raw, "item"):
-            anomaly_score = float(anomaly_score_raw.reshape(-1)[0].item())
-        else:
-            anomaly_score = float(anomaly_score_raw or 0.0)
+        anomaly_score_raw = pred.get("pred_scores")
+        if hasattr(anomaly_score_raw, "item"):
+            anomaly_score_raw = anomaly_score_raw.reshape(-1)[0].item()
+        anomaly_score = require_anomaly_score(anomaly_score_raw)
 
         anomaly_map = pred.get("anomaly_maps")
         if anomaly_map is None:

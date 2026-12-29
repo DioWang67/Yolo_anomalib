@@ -132,7 +132,7 @@ PyInstaller 設定檔以 `GUI.py` 建置 `yolo11_inference.exe`。封裝執行�
 ### `core/fusion_inference.py`
 
 當某個產品／區域同時具備 YOLO 與 Anomalib 後端時，融合推論會載入兩個元件（使用 2 執行緒的 executor，有逾時），合併兩者的結果；此時 `DetectionSystem` 不使用單一的 `inference_engine`。
-GUI／API 路徑可以使用融合推論；`main.py --type` 沒有 `fusion` 選項。
+GUI／API 路徑可以使用融合推論；`main.py --type` 沒有 `fusion` 選項。異常模型沒有載入時結果是 `INFERENCE_ERROR`，不會改用 YOLO 單獨判定。
 
 ### `core/pipeline/*`
 

@@ -166,7 +166,9 @@ importing the full Anomalib/Lightning stack until it is needed.
 When a product/area has both YOLO and Anomalib backends, fusion loads both
 components (on a two-thread executor with a timeout) and combines their results;
 `DetectionSystem` then does not use a single `inference_engine`. Fusion is
-available to GUI/API paths; `main.py --type` has no `fusion` choice.
+available to GUI/API paths; `main.py --type` has no `fusion` choice. If the
+anomaly model is not loaded, the result is `INFERENCE_ERROR`; fusion does not
+fall back to YOLO alone.
 
 ### `core/pipeline/*`
 
