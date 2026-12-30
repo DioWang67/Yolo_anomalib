@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.8.2] - 2026-12-30
+
+PATCH on 2.8.1, cut the day #134 merged. The acceptance app tests the setup the
+line runs. The inspection itself gives the same verdicts as before.
+
 ### Fixed
 - The acceptance app tests what the line runs. Its default entry was named
   目前正式設定 but read the model folder, whose colour baseline and settings can
