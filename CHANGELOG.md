@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-12-30
+
+PATCH on 2.8.0, cut the day #132 merged. An LED too many and an incomplete
+position setting no longer pass. Cable1/A gets the same verdicts as before. A
+product with the position check on now needs a usable standard box for every part.
+
 ### Fixed
 - LED A to D fail a board with an extra LED of the right colour. Their settings
   named no pipeline, and the default one has no count check, so ten LEDs where
