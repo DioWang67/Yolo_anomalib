@@ -484,6 +484,57 @@ def test_inference_service_stages_color_baseline_override_without_mutation(
     assert not staged.exists()
 
 
+def _pinned_and_station_config(tmp_path: Path, station_text: str) -> tuple[Path, Path, Path]:
+    """A model whose snapshot was taken under another colour sampling than the station's."""
+    station = tmp_path / "models" / "Cable1" / "A" / "yolo"
+    (station / "versions").mkdir(parents=True)
+    weight = station / "candidate.onnx"
+    weight.write_bytes(b"candidate-weight")
+    live = station / "config.yaml"
+    live.write_text(f"weights: {weight.as_posix()}\n{station_text}", encoding="utf-8")
+    pinned = station / "versions" / "candidate.config.yaml"
+    pinned.write_text(f"weights: {weight.as_posix()}\nconf_thres: 0.4\n", encoding="utf-8")
+    return weight, live, pinned
+
+
+def _config_given_to_the_line_system(
+    tmp_path: Path, weight: Path, config: Path, **options: object
+) -> Path:
+    system_factory = Mock(return_value=Mock())
+    AcceptanceInferenceService(
+        project_root=tmp_path,
+        models_root=tmp_path / "models",
+        system_factory=system_factory,
+        model_config_overrides={("Cable1", "A", "yolo"): config},
+        model_weight_path_override=weight,
+        **options,
+    )
+    return Path(system_factory.call_args.kwargs["model_config_overrides"][("Cable1", "A", "yolo")])
+
+
+def test_inference_service_keeps_a_pinned_config_as_it_is_unless_asked(tmp_path: Path) -> None:
+    """The retrain gate and the baseline rebuild hand over the exact config to test."""
+    weight, _live, pinned = _pinned_and_station_config(tmp_path, "color_roi_policy: {min_size: 8}\n")
+
+    assert _config_given_to_the_line_system(tmp_path, weight, pinned) == pinned
+
+
+def test_inference_service_uses_the_station_config_itself_without_a_copy(tmp_path: Path) -> None:
+    """A product without a release runs config.yaml; nothing is there to restore."""
+    weight, live, _pinned = _pinned_and_station_config(tmp_path, "color_roi_policy: {min_size: 8}\n")
+
+    used = _config_given_to_the_line_system(tmp_path, weight, live, restore_station_fields=True)
+
+    assert used == live
+
+
+def test_inference_service_refuses_when_the_station_config_is_unreadable(tmp_path: Path) -> None:
+    weight, _live, pinned = _pinned_and_station_config(tmp_path, "color_roi_policy: {min_size: 8\n")
+
+    with pytest.raises(AcceptanceDataError, match="工位的模型設定無法讀取"):
+        _config_given_to_the_line_system(tmp_path, weight, pinned, restore_station_fields=True)
+
+
 def test_detection_system_forwards_non_persistent_mode() -> None:
     system = object.__new__(DetectionSystem)
     system._pipeline = SimpleNamespace(running=False)

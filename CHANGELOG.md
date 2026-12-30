@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The acceptance app tests what the line runs. Its default entry was named
+  目前正式設定 but read the model folder, whose colour baseline and settings can
+  differ from the active inspection release. On the 250 Cable1/A acceptance images
+  it reported 51 false rejects where the line makes 2. The default now takes the
+  model, settings and colour from the active release and names it
+  (產線目前使用：inspection-v1.0.10). The model folder stays available as a second
+  entry, for a model that is deployed but not live. A stored colour setup is now
+  tested with the line's model and settings. A release that cannot be read stops the
+  run; nothing stands in for it. Products without a release are tested as before.
+- A release that switches the colour check off is tested without it, as on the line.
+  The acceptance app used to force the check on whenever a release carried a baseline.
+  The quick check of a DRAFT release (驗收選取版本) still does.
+- Acceptance runs give a pinned config the station's own fields back (colour sampling,
+  colour decision tuning, exposure), as the line does when it loads a release. This
+  covers the default entry, older models in the combination test and the quick check of
+  a DRAFT release. The retrain gate and the colour baseline rebuild are unchanged.
+- The combination test lists the line's model and colour first, marked 產線使用中, so
+  the report compares the others with them. A model that is deployed but not live
+  says so, and is no longer ticked by default. If the line changed release while the
+  window was open, the first press updates the lists instead of running the old one.
+  If the release cannot be read, the reason is shown and the other setups stay usable.
+- A release made from a model that is deployed but not live pins that model's snapshot.
+  It used to pin `config.yaml`, and saving a calibration then made the release unloadable.
+
 ## [2.8.1] - 2026-12-30
 
 PATCH on 2.8.0, cut the day #132 merged. An LED too many and an incomplete

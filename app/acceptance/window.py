@@ -50,8 +50,10 @@ from core.services.acceptance_artifacts import (
 from core.services.acceptance_matrix import (
     AcceptanceColorVariant,
     AcceptanceMatrixError,
+    LineCombination,
     build_model_variant,
     discover_color_variants,
+    resolve_line_combination,
 )
 from core.services.acceptance_runs import (
     AcceptanceRun,
@@ -98,6 +100,9 @@ RUN_SETUP_ERRORS = (
     RuntimeError,
     ValueError,
 )
+#: The two entries of the combination selector that are not a stored colour.
+LINE_COMBINATION = "line"
+MODEL_FOLDER = "model_folder"
 REASON_LABELS = {
     "MISSING": "缺件",
     "WRONG_COMPONENT": "元件錯誤",
@@ -234,6 +239,7 @@ class InferenceBatchWorker(QThread):
                 include_active_color_revisions=(
                     self._artifact_bundle.include_active_color_revisions
                 ),
+                restore_station_fields=True,
             )
             total = len(self._records)
             for index, record in enumerate(self._records, start=1):
@@ -328,6 +334,8 @@ class ModelAcceptanceWindow(QMainWindow):
         self._worker: InferenceBatchWorker | None = None
         self._backup_worker: BackupWorker | None = None
         self._close_when_finished = False
+        #: The release named in the selector; ``None`` while the line has none.
+        self._listed_release_id: str | None = None
         self._reason_checks: dict[str, QCheckBox] = {}
         self.setWindowTitle("模型驗收工具｜Model Acceptance")
         self.resize(1480, 900)
@@ -344,7 +352,8 @@ class ModelAcceptanceWindow(QMainWindow):
         self.type_combo = QComboBox()
         self.color_model_combo = QComboBox()
         self.color_model_combo.setToolTip(
-            "選擇本次推論要使用的顏色模型。預設沿用工位目前正式生效的顏色設定。"
+            "選擇本次推論要測的組合。預設是產線目前檢測用的模型、設定與顏色基準；"
+            "選其他顏色方案時，搭配產線的模型與設定。"
         )
         self.batch_edit = QLineEdit()
         self.batch_edit.setPlaceholderText("例如 LOT-20260730")
@@ -353,7 +362,7 @@ class ModelAcceptanceWindow(QMainWindow):
             ("產品", self.product_combo),
             ("區域", self.area_combo),
             ("模型", self.type_combo),
-            ("顏色模型", self.color_model_combo),
+            ("測試組合", self.color_model_combo),
             ("批次", self.batch_edit),
             ("覆核者", self.reviewer_edit),
         ):
@@ -564,22 +573,23 @@ class ModelAcceptanceWindow(QMainWindow):
             QMessageBox.critical(self, "驗收資料錯誤", str(exc))
 
     def _reload_color_models(self) -> None:
-        """List the color models this scope can be inferred with.
+        """List the combinations this scope can be inferred with.
 
-        The first entry keeps the previous behavior -- whatever the station has
-        active -- so opening the tool and pressing 推論 does the same thing it
-        always did. Anything else pins one stored color model for this run only;
-        nothing here activates or edits a color version.
+        The first entry is what the line runs, so opening the tool and pressing
+        推論 judges the images the way the line does. Anything else pins one
+        stored color model for this run only; nothing here activates or edits a
+        color version.
         """
         self.color_model_combo.blockSignals(True)
         self.color_model_combo.clear()
-        self.color_model_combo.addItem("目前正式設定（不覆寫）", None)
+        self._listed_release_id = None
         product = self.product_combo.currentText().strip()
         area = self.area_combo.currentText().strip()
         inference_type = self.type_combo.currentText().strip()
         if not product or not area or not inference_type:
             self.color_model_combo.blockSignals(False)
             return
+        self._add_line_entries(product, area, inference_type)
         try:
             discovery = discover_color_variants(
                 self.data_paths.color_revisions,
@@ -609,6 +619,30 @@ class ModelAcceptanceWindow(QMainWindow):
             self._disable_last_color_item()
         self.color_model_combo.blockSignals(False)
 
+    def _add_line_entries(self, product: str, area: str, inference_type: str) -> None:
+        combo = self.color_model_combo
+        try:
+            line = self._line_combination(product, area, inference_type)
+        except RUN_SETUP_ERRORS as exc:
+            # Still the default: running it repeats the failure and stops, which
+            # is the point -- the model folder must not stand in for the line.
+            combo.addItem(f"產線目前使用：無法讀取發版（{exc}）", LINE_COMBINATION)
+        else:
+            if line is None:
+                combo.addItem("產線目前使用：模型資料夾的設定（尚未發版）", LINE_COMBINATION)
+                return
+            self._listed_release_id = line.release_id
+            combo.addItem(
+                f"產線目前使用：{line.release_version}（模型 {line.model.identity.version}）",
+                LINE_COMBINATION,
+            )
+        combo.addItem("模型資料夾的設定（已部署，不是產線在用的）", MODEL_FOLDER)
+
+    def _line_combination(self, product: str, area: str, inference_type: str) -> LineCombination | None:
+        return resolve_line_combination(
+            self.data_paths.inspection_releases, product, area, inference_type, self.project_root
+        )
+
     def _disable_last_color_item(self) -> None:
         """Make the item just added visible but unselectable.
 
@@ -634,11 +668,23 @@ class ModelAcceptanceWindow(QMainWindow):
     ) -> AcceptanceArtifactBundle:
         product = self.product_combo.currentText().strip()
         area = self.area_combo.currentText().strip()
-        model_variant = build_model_variant(
-            self.data_paths.models,
-            product=product,
-            area=area,
-            inference_type=inference_type,
+        line: LineCombination | None = None
+        if self.color_model_combo.currentData() != MODEL_FOLDER:
+            line = self._line_combination(product, area, inference_type)
+            if (line.release_id if line else None) != self._listed_release_id:
+                self._reload_color_models()
+                raise AcceptanceMatrixError(
+                    "產線的發版已經改變，選單已更新。請確認要測的組合，再按一次推論。"
+                )
+        model_variant = (
+            line.model
+            if line is not None
+            else build_model_variant(
+                self.data_paths.models,
+                product=product,
+                area=area,
+                inference_type=inference_type,
+            )
         )
         if model_variant.config_path is None or model_variant.weight_path is None:
             raise AcceptanceMatrixError(
@@ -646,6 +692,8 @@ class ModelAcceptanceWindow(QMainWindow):
             )
         global_config_path = self.project_root / "config.yaml"
         selected_color = self._selected_color_variant()
+        if selected_color is None and line is not None:
+            selected_color = line.color
         selected_color_path = (
             selected_color.color_model_path
             if selected_color is not None

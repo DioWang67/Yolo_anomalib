@@ -49,6 +49,7 @@ from core.services.inspection_release_models import (
     InspectionRelease,
     InspectionReleaseError,
 )
+from core.services.inspection_release_store import InspectionReleaseStore
 from core.services.model_acceptance import (
     AcceptanceDataError,
     AcceptanceInferenceOutcome,
@@ -361,6 +362,49 @@ def build_release_acceptance_variants(
     return model_variant, color_variant
 
 
+@dataclass(frozen=True)
+class LineCombination:
+    """The model, settings and colour the line runs, pinned by its active release."""
+
+    release_id: str
+    release_version: str
+    model: AcceptanceModelVariant
+    color: AcceptanceColorVariant
+
+
+def resolve_line_combination(
+    releases_root: str | Path, product: str, area: str, inference_type: str, project_root: str | Path
+) -> LineCombination | None:
+    """Return what the line runs, or ``None`` while no release is active.
+
+    Without a release the line runs the model folder. With one, the folder only
+    says what was deployed last: its colour baseline and settings can be older or
+    newer than the line's, so testing it answers a question about another setup.
+
+    Raises:
+        InspectionReleaseError: The active release cannot be verified or tested.
+            The caller must stop, not fall back to the model folder.
+    """
+    release = InspectionReleaseStore(releases_root).resolve_active(product, area, inference_type)
+    if release is None:
+        return None
+    model, color = build_release_acceptance_variants(release, project_root=project_root)
+    if not _line_checks_color(model.config_path, Path(project_root) / "config.yaml"):
+        # The release can still carry a baseline; the line does not look at it.
+        label = f"{release.display_version} / 依模型設定，產線不檢查顏色"
+        color = AcceptanceColorVariant(color.variant_id, label)
+    return LineCombination(release.release_id, release.display_version, model, color)
+
+
+def _line_checks_color(*configs: Path | None) -> bool:
+    """Read the switch as the line does: the model's setting, else the station's."""
+    for config in configs:
+        enabled = _read_config(config).get("enable_color_check") if config and config.is_file() else None
+        if enabled is not None:
+            return bool(enabled)
+    return False
+
+
 def discover_color_variants(
     revisions_root: str | Path,
     *,
@@ -459,7 +503,12 @@ def discover_color_variants(
         profile_root = Path(profiles_root).expanduser().resolve()
         if profile_root.is_dir():
             for manifest in sorted(profile_root.glob("*/manifest.json")):
-                profile = profile_store.load(manifest)
+                try:
+                    profile = profile_store.load(manifest)
+                except InspectionReleaseError as exc:
+                    label = f"完整顏色方案 / {manifest.parent.name}"
+                    exclusions.append(ColorVariantExclusion(label=label, reason=str(exc)))
+                    continue
                 if (
                     profile.product,
                     profile.area,
@@ -679,6 +728,7 @@ def run_acceptance_matrix(
                         and artifact_bundle.color_model_mode == "override"
                         else None
                     ),
+                    restore_station_fields=True,
                 )
                 for record in records:
                     _raise_if_cancelled(cancel_callback)
@@ -1361,13 +1411,18 @@ def _short_hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:10]
 
 
-def _model_weight_path(config_path: Path, models_root: Path) -> Path:
+def _read_config(config_path: Path) -> Mapping[str, Any]:
     try:
         payload = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise AcceptanceMatrixError(f"無法讀取模型 config：{config_path}") from exc
     if not isinstance(payload, Mapping):
         raise AcceptanceMatrixError(f"模型 config 必須是 mapping：{config_path}")
+    return payload
+
+
+def _model_weight_path(config_path: Path, models_root: Path) -> Path:
+    payload = _read_config(config_path)
     raw_weight = str(payload.get("weights") or "").strip()
     if not raw_weight:
         raise AcceptanceMatrixError(f"模型 config 缺少 weights：{config_path}")

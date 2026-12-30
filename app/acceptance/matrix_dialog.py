@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from PyQt5.QtCore import Qt, QThread, QUrl, pyqtSignal
@@ -34,10 +35,12 @@ from core.services.acceptance_matrix import (
     AcceptanceModelVariant,
     ColorVariantDiscovery,
     ColorVariantExclusion,
+    LineCombination,
     build_model_variant,
     build_registered_model_variant,
     build_release_acceptance_variants,
     discover_color_variants,
+    resolve_line_combination,
     run_acceptance_matrix,
 )
 from core.services.inspection_release_models import (
@@ -47,12 +50,14 @@ from core.services.inspection_release_models import (
 )
 from core.services.model_acceptance import AcceptanceRepository
 from core.services.model_version_registry import (
+    ModelVersionRecord,
     ModelVersionRegistry,
     ModelVersionRegistryError,
 )
 from core.station_data import load_station_data_paths
 
 VARIANT_ROLE = Qt.UserRole
+LINE_SUFFIX = "（產線使用中）"
 
 #: Result columns as ``(header, tooltip)``. The tooltip carries the exact
 #: denominator because a bare count next to a bare percentage reads as one
@@ -185,6 +190,8 @@ class AcceptanceMatrixDialog(QDialog):
         self._runner = runner
         self._worker: AcceptanceMatrixWorker | None = None
         self._result: AcceptanceMatrixResult | None = None
+        #: What the lists say the line runs: a release id, why it is unreadable, or "" for none.
+        self._listed_line = ""
         self._close_when_finished = False
         self.setWindowTitle(
             f"快速驗收｜{target_release.display_version}"
@@ -328,6 +335,7 @@ class AcceptanceMatrixDialog(QDialog):
                 )
                 self._update_workload()
                 return
+            line = self._append_line_model()
             models_root = self.data_paths.models
             registry = ModelVersionRegistry(models_root)
             records = registry.list_versions(
@@ -341,13 +349,7 @@ class AcceptanceMatrixDialog(QDialog):
                     skipped.append(f"{record.version}（{record.warning or '缺少完整檔案'}）")
                     continue
                 try:
-                    self._append_model_variant(
-                        build_registered_model_variant(
-                            record,
-                            models_root=models_root,
-                        ),
-                        checked=record.is_current,
-                    )
+                    self._append_registered_model(record, line)
                 except (OSError, RuntimeError, ValueError) as exc:
                     skipped.append(f"{record.version}（{exc}）")
             if self.model_table.rowCount() == 0:
@@ -358,7 +360,8 @@ class AcceptanceMatrixDialog(QDialog):
                         area=self.area,
                         inference_type=self.inference_type,
                         label="目前推論專案模型",
-                    )
+                    ),
+                    checked=not self._listed_line,
                 )
             if skipped:
                 self.progress_detail.setText("未列入不完整／不可信的歷史模型：" + "、".join(skipped))
@@ -375,8 +378,8 @@ class AcceptanceMatrixDialog(QDialog):
                 # rather than after a full acceptance run.
                 models_root=self.data_paths.models,
             )
-            for variant in discovery.variants:
-                self._append_color_variant(variant)
+            for color in _mark_line_color(discovery.variants, line) if self._listed_line else discovery.variants:
+                self._append_color_variant(color)
             for exclusion in discovery.exclusions:
                 self._append_color_exclusion(exclusion)
             self._render_color_availability(discovery, model_type=color_model_type)
@@ -388,6 +391,39 @@ class AcceptanceMatrixDialog(QDialog):
         ) as exc:
             QMessageBox.critical(self, "無法載入矩陣選項", str(exc))
         self._update_workload()
+
+    def _read_line(self) -> tuple[str, LineCombination | None]:
+        """Return the active release's id, or why it cannot be read, and what it combines."""
+        try:
+            line = resolve_line_combination(
+                self.data_paths.inspection_releases, self.product, self.area, self.inference_type, self.project_root
+            )
+        except (OSError, RuntimeError, ValueError) as exc:
+            return f"產線的發版無法讀取，以下沒有一組是產線在用的：{exc}", None
+        return (line.release_id if line else ""), line
+
+    def _append_line_model(self) -> LineCombination | None:
+        self._listed_line, line = self._read_line()
+        if line is not None:
+            name = "YOLO" if self.inference_type == "yolo" else self.inference_type.capitalize()
+            label = f"{name} {line.model.identity.version}{LINE_SUFFIX}"
+            self._append_model_variant(replace(line.model, label=label))
+        elif self._listed_line:
+            QMessageBox.critical(self, "產線的發版無法讀取", self._listed_line)
+        return line
+
+    def _append_registered_model(self, record: ModelVersionRecord, line: LineCombination | None) -> None:
+        if line is not None and record.weight_path.resolve() == line.model.weight_path:
+            return  # Listed already, with the settings the line runs.
+        deployed_only = record.is_current and bool(self._listed_line) and self.inference_type == "yolo"
+        if deployed_only:
+            # Its snapshot: a release made from config.yaml breaks at the next calibration.
+            record = replace(record, is_current=False)
+        variant = build_registered_model_variant(record, models_root=self.data_paths.models)
+        if deployed_only:
+            status = "尚未上線" if line is not None else "不確定是否上線"
+            variant = replace(variant, label=f"{variant.label}（已部署，{status}）")
+        self._append_model_variant(variant, checked=record.is_current)
 
     def _append_model_variant(
         self,
@@ -536,6 +572,14 @@ class AcceptanceMatrixDialog(QDialog):
 
     def _start(self) -> None:
         if self._worker is not None:
+            return
+        if self.target_release is None and self._read_line()[0] != self._listed_line:
+            for table in (self.model_table, self.color_table):
+                table.setRowCount(0)
+            self._load_initial_variants()
+            QMessageBox.warning(
+                self, "產線已換發版", "產線的發版已經改變，清單已更新。請確認要測的組合，再開始一次。"
+            )
             return
         models = self._selected_models()
         colors = self._selected_colors()
@@ -814,6 +858,30 @@ class AcceptanceMatrixDialog(QDialog):
             event.ignore()
             return
         event.accept()
+
+
+def _mark_line_color(
+    variants: tuple[AcceptanceColorVariant, ...], line: LineCombination | None
+) -> list[AcceptanceColorVariant]:
+    """Put the colour setup the line runs first, as the one the report compares with."""
+    current = line.color if line is not None else None
+    others: list[AcceptanceColorVariant] = []
+    for variant in variants:
+        if variant.include_active_revisions:
+            # "目前正式" would name the calibration pointers, which a release overrides.
+            others.append(replace(variant, label="已啟用的逐色校正（產線以發版為準）"))
+        elif current is None or not _same_color(variant, current):
+            others.append(variant)
+        elif variant.color_model_sha256 or variant.revision_overrides:
+            current = variant  # A stored setup is known by its own name.
+    return others if current is None else [replace(current, label=f"{current.label}{LINE_SUFFIX}"), *others]
+
+
+def _same_color(first: AcceptanceColorVariant, second: AcceptanceColorVariant) -> bool:
+    return (first.color_model_sha256, first.override_mapping()) == (
+        second.color_model_sha256,
+        second.override_mapping(),
+    )
 
 
 def _check_item(variant: object, *, checked: bool = True) -> QTableWidgetItem:
