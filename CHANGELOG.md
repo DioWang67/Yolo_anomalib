@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The deployment gate of a retrain (gate 5) can judge with the colour the line runs.
+  `python -m app.acceptance.headless` takes `--inspection-releases-root`; with it the
+  colour baseline and the colour revisions come from the active inspection release
+  instead of the model folder. On the 250 Cable1/A acceptance images the line's own
+  model, 1.0.6, was blocked with 51 false rejects and 43 regressions; it now passes
+  with 2 and 0. The older 1.0.5 is still blocked (12 and 10). The log and the report
+  name the colour that was used. A release with the colour check off is judged without
+  it, and one that pins only a colour revision keeps that revision. Training 0.10.1 passes the option; without it, and
+  for a product without a release, the gate behaves as before.
+- The gate stops, with the reason, when the active release cannot be verified, or when
+  the line switched its colour check on or off after the retrain was submitted. The
+  model folder's colour never stands in.
+- The check that deployment repeats before publishing
+  (`python -m app.acceptance.color_revision_contract`) also stops when the line changed
+  release after the gate.
+
 ## [2.8.2] - 2026-12-30
 
 PATCH on 2.8.1, cut the day #134 merged. The acceptance app tests the setup the

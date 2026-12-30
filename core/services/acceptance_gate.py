@@ -84,6 +84,7 @@ def run_candidate_acceptance(
     policy: AcceptanceGatePolicy,
     color_revision_contract: Mapping[str, Any] | None = None,
     color_revision_contract_validator: Callable[[], Sequence[str]] | None = None,
+    line_release: Mapping[str, Any] | None = None,
     service_factory: InferenceServiceFactory = AcceptanceInferenceService,
     progress_callback: ProgressCallback | None = None,
 ) -> AcceptanceGateResult:
@@ -242,6 +243,9 @@ def run_candidate_acceptance(
         },
         "policy": asdict(policy),
         "color_revisions": dict(color_revision_contract or {}),
+        # Which release's colour judged the candidate; deployment checks that the
+        # line still runs it. ``None`` when the caller did not ask for the line's.
+        "line_release": dict(line_release) if line_release is not None else None,
         "baseline_metrics": _metrics_payload(baseline_metrics),
         "metrics": _metrics_payload(candidate_metrics),
         "comparison": comparison,
