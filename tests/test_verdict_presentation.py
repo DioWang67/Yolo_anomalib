@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from app.gui.verdict_presentation import (
@@ -11,6 +13,9 @@ from app.gui.verdict_presentation import (
     verdict_next_action,
     verdict_subtitle,
 )
+from core.config import DetectionConfig
+from core.pipeline.context import DetectionContext
+from core.pipeline.steps import PositionCheckStep
 from core.types import DetectionItem, DetectionResult
 
 EXPECTED = ["Red", "Green", "Orange", "Yellow", "Black", "Black"]
@@ -227,3 +232,37 @@ def test_subtitle_is_the_headline_and_the_action_follows_the_rows() -> None:
     assert verdict_next_action(result, "zh")
     assert verdict_subtitle(result, "en") == "Sequence"
     assert verdict_next_action(result, "en")
+
+
+def test_a_missing_standard_box_is_not_shown_as_a_shifted_part():
+    """The setting is incomplete, so nobody should be sent to check the board."""
+    box = {"x1": 40, "y1": 40, "x2": 60, "y2": 60}
+    config = DetectionConfig(weights="unused.onnx")
+    config.expected_items = {"P": {"A": ["J6", "J7"]}}
+    config.position_config = {"P": {"A": {"enabled": True, "tolerance": 5, "expected_boxes": {"J7": box}}}}
+    ctx = DetectionContext(
+        product="P",
+        area="A",
+        inference_type="yolo",
+        frame=None,
+        processed_image=None,
+        result={
+            "detections": [
+                {"class": "J6", "cx": 200, "cy": 200},
+                {"class": "J7", "cx": 50, "cy": 50},
+            ]
+        },
+        status="PASS",
+        config=config,
+    )
+    PositionCheckStep(logging.getLogger(__name__), "P", "A").run(ctx)
+    result = DetectionResult(
+        status=ctx.status,
+        error=ctx.result["error"],
+        items=[_wire(d["class"], i, **d) for i, d in enumerate(ctx.result["detections"])],
+    )
+
+    failing = [row for row in build_verdict_rows(result, "zh") if not row.ok]
+
+    assert [row.text for row in failing] == ["位置檢測缺少標準框：J6，無法判定。請補齊設定。"]
+    assert verdict_next_action(result, "zh") == "請通知工程人員檢查設定"

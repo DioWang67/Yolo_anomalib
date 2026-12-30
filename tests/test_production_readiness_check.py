@@ -113,6 +113,41 @@ def test_run_readiness_checks_fails_missing_expected_boxes(tmp_path):
     assert any(check.name == "expected_boxes" and check.status == "FAIL" for check in checks)
 
 
+@pytest.mark.parametrize("second_box", [{}, {"LED#1": {}}])
+def test_run_readiness_checks_counts_the_boxes_of_repeated_parts(tmp_path, second_box):
+    box = {"x1": 0, "y1": 0, "x2": 10, "y2": 10}
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        yaml.safe_dump(
+            {
+                "weights": "best.pt",
+                "current_product": "PCBA",
+                "current_area": "TOP",
+                "expected_items": {"PCBA": {"TOP": ["R101", "LED", "LED"]}},
+                "position_config": {
+                    "PCBA": {
+                        "TOP": {
+                            "enabled": True,
+                            "expected_boxes": {"R101": box, "LED#0": box, **second_box},
+                        }
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    coverage = next(
+        check
+        for check in run_readiness_checks(config_path)
+        if check.name == "expected_box_coverage"
+    )
+
+    assert coverage.status == "FAIL"
+    assert "LED（需要 2，只有 1）" in coverage.message
+    assert "R101" not in coverage.message
+
+
 def test_run_readiness_checks_resolves_repo_relative_weights(tmp_path, monkeypatch):
     repo_root = tmp_path / "repo"
     config_dir = repo_root / "models" / "PCBA1" / "A" / "yolo"

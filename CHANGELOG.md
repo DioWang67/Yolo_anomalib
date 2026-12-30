@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- LED A to D fail a board with an extra LED of the right colour. Their settings
+  named no pipeline, and the default one has no count check, so ten LEDs where
+  nine are expected passed. They now run the colour check and a strict count
+  check, like the other products. The strict-count switch on the parameters page,
+  which did nothing for these areas, takes effect with it. A test requires a
+  strict count check in every YOLO product in the repository. LED images were not
+  available, so a good board on which the model marks one LED twice would now
+  fail: try good boards before putting an LED area to use.
+- An enabled position check fails the board when an expected part has no usable
+  standard box, or a repeated part has fewer than it has copies. A box without
+  coordinates does not count. The position was never compared, yet the board
+  passed. The reason names the parts (位置檢測缺少標準框), and no copy of them is
+  called shifted or extra. Box names have to match the part names exactly. PCBA1/A
+  and PCBA1/B, the products with the check enabled, have all their boxes.
+- `production_readiness_check` applies the same rule. One box used to be enough
+  for any number of equal parts.
+- A board that fails because the position settings are unreadable or incomplete
+  reads 無法判定 and asks the operator to call engineering (請通知工程人員檢查設定).
+  It used to ask for a new picture, which cannot help. Chinese screen only; the
+  English one keeps its general instruction, and so does fusion.
+
 ## [2.8.0] - 2026-12-29
 
 MINOR on 2.7.0, cut the day #130 merged. The 訓練工具 button shows whether the

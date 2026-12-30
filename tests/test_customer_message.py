@@ -1,3 +1,5 @@
+import pytest
+
 from core.services.results.customer_message import build_customer_message
 from core.types import DetectionItem, DetectionResult
 
@@ -162,3 +164,49 @@ def test_customer_message_report_only_candidate_does_not_claim_physical_extra():
 
     assert message.headline == "疑似模型重複框"
     assert "不代表實物真的多一件" in message.details[0]
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "位置檢測缺少標準框：J6，無法判定。請補齊設定。",
+        "位置檢測的設定讀不到，無法判定",
+    ],
+)
+def test_customer_message_unjudgeable_setting_calls_engineering(reason):
+    """Another photo cannot complete a setting, so do not ask for one."""
+    result = DetectionResult(status="DETECTION_FAIL", error=reason)
+
+    message = build_customer_message(result)
+
+    assert message.headline == "無法判定"
+    assert message.action == "請通知工程人員檢查設定"
+    assert message.details == [reason]
+
+
+def test_customer_message_unexplained_failure_still_asks_for_a_new_picture():
+    message = build_customer_message(DetectionResult(status="DETECTION_FAIL"))
+
+    assert message.headline == "檢測失敗"
+    assert message.action == "請重新取像後再檢測"
+
+
+def test_customer_message_fusion_defect_is_not_called_a_setting_problem():
+    """Fusion explains every NG in ``error``, also a real anomaly."""
+    result = DetectionResult(
+        status="DETECTION_FAIL",
+        inference_type="Fusion",
+        error="Anomalib anomaly score failed: 0.93",
+    )
+
+    assert build_customer_message(result).action == "請重新取像後再檢測"
+
+
+def test_customer_message_missing_part_comes_before_an_incomplete_setting():
+    result = DetectionResult(
+        status="DETECTION_FAIL",
+        missing_items=["J7"],
+        error="位置檢測缺少標準框：J6，無法判定。請補齊設定。",
+    )
+
+    assert build_customer_message(result).action == "請補件後重新檢測"

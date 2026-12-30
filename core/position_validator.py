@@ -14,7 +14,8 @@ and are matched via greedy nearest-neighbor assignment.
 from __future__ import annotations
 
 import logging
-from collections import defaultdict
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from core.services.alignment import ExpectedLayoutAlignment, extract_layout_alignment
@@ -30,6 +31,36 @@ def _base_class_name(key: str) -> str:
         if suffix.isdigit():
             return key[:idx]
     return key
+
+
+def find_missing_standard_boxes(
+    expected_items: Iterable[str] | None,
+    expected_boxes: Mapping[str, Any] | None,
+) -> dict[str, tuple[int, int]]:
+    """Return the expected parts that have fewer usable standard boxes than copies.
+
+    Such a part is not compared with its own position. Box names have to match
+    the part name exactly, because that is how ``PositionValidator`` pairs them.
+
+    Returns:
+        ``{part: (required, configured)}``, in the order the parts are expected.
+    """
+    required = Counter(str(item).strip() for item in expected_items or () if str(item).strip())
+    usable = PositionValidator.compute_expected_centers(expected_boxes or {})
+    configured = Counter(name for key in usable for name in {str(key), _base_class_name(str(key))})
+    return {
+        part: (count, configured[part])
+        for part, count in required.items()
+        if configured[part] < count
+    }
+
+
+def describe_missing_standard_boxes(missing: Mapping[str, tuple[int, int]]) -> str:
+    """Name the parts without a standard box, with counts for repeated parts."""
+    return "、".join(
+        part if required == 1 else f"{part}（需要 {required}，只有 {configured}）"
+        for part, (required, configured) in missing.items()
+    )
 
 
 def build_missing_item_locations(
@@ -146,7 +177,7 @@ class PositionValidator:
         self.imgsz = self._get_image_size()
         self.tolerance_px = self._calculate_tolerance_px()
         self._validate_config()
-        self.expected_centers = self._precompute_expected_centers()
+        self.expected_centers = self.compute_expected_centers(self.expected_boxes)
         self.alignment_config = self._get_alignment_config()
         self.alignment_enabled = bool(self.alignment_config.get("enabled", True))
         self.alignment_min_sources = max(
@@ -221,9 +252,10 @@ class PositionValidator:
                     class_name, self.imgsz, x1, y1, x2, y2,
                 )
 
-    def _precompute_expected_centers(self) -> dict[str, tuple[float, float]]:
+    @staticmethod
+    def compute_expected_centers(expected_boxes: Mapping[str, Any]) -> dict[str, tuple[float, float]]:
         centers: dict[str, tuple[float, float]] = {}
-        for class_name, box in self.expected_boxes.items():
+        for class_name, box in expected_boxes.items():
             try:
                 # Prefer precomputed cx/cy from statistical config
                 if "cx" in box and "cy" in box:

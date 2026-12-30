@@ -214,6 +214,16 @@ def build_customer_message(result: DetectionResult) -> CustomerMessage:
             details=_nonempty([detail]),
         )
 
+    if status == "DETECTION_FAIL" and result.error and result.inference_type.lower() != "fusion":
+        # The position settings are unreadable or incomplete, so another picture
+        # would give the same answer. Fusion puts a text on every NG.
+        return CustomerMessage(
+            headline="無法判定",
+            action="請通知工程人員檢查設定",
+            severity="warning",
+            details=[result.error],
+        )
+
     if status == "DETECTION_FAIL":
         return CustomerMessage(
             headline="檢測失敗",
