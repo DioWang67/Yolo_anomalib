@@ -286,6 +286,8 @@ Worker 將阻塞操作移出 UI 執行緒，包括載入模型目錄、初始化
 
 這是 headless 部署 Gate 的判定邏輯。它在凍結的驗收集上逐張比較新舊模型：舊模型判對、新模型判錯的樣本記為退步。
 Yolo11_auto_train 的 deploy 以 `python -m app.acceptance.headless` 呼叫它，並要求報告與候選權重、設定、顏色的 sha256 完全一致。
+帶 `--inspection-releases-root` 時，顏色基準與逐色修訂取自生效中的發版，和產線相同；`--color-model` 只給沒有發版的產品用。
+報告會記下是哪一個發版（`line_release`）；之後產線若換了發版，`color_revision_contract` 會讓部署停止。
 
 ### `tools/cross_process_lock.py`
 

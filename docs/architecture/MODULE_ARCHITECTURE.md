@@ -384,7 +384,10 @@ set and compares the incumbent and candidate per sample; a sample the incumbent
 got right and the candidate gets wrong counts as a regression.
 Yolo11_auto_train's deploy calls it through `python -m app.acceptance.headless`
 and requires the report to match the candidate weight, config and color sha256
-exactly.
+exactly. With `--inspection-releases-root` the colour baseline and revisions are the
+active release's, as on the line; `--color-model` serves a product without a release.
+The report names that release (`line_release`), and `color_revision_contract` stops the
+deployment if the line has changed release since.
 
 ### `tools/cross_process_lock.py`
 

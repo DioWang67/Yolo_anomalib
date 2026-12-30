@@ -638,6 +638,7 @@ def test_headless_gate_uses_snapshot_without_mutating_human_truth(
             max_false_positives=0,
             max_false_negatives=0,
         ),
+        line_release={"release_id": "release-1"},
         service_factory=FakeService,
     )
 
@@ -651,6 +652,7 @@ def test_headless_gate_uses_snapshot_without_mutating_human_truth(
         ("Cable1", "A", "yolo"): artifact_bundle.model_config.path
     }
     assert report["artifact_bundle"]["bundle_sha256"] == artifact_bundle.bundle_sha256
+    assert report["line_release"] == {"release_id": "release-1"}
     assert truth_after == truth_before
 
     class CleanupFailingService(FakeService):

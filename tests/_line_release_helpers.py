@@ -67,6 +67,7 @@ def activate_release(
     *,
     display_version: str,
     with_color: bool = True,
+    with_baseline: bool = True,
     settings: str = COLOR_ON,
     model_type: str = "yolo",
 ) -> InspectionRelease:
@@ -79,7 +80,10 @@ def activate_release(
         reason="acceptance test",
     )
     if with_color:
-        release = replace(release, components=(*release.components, _color_component(root, display_version)))
+        color = _color_component(root, display_version)
+        if not with_baseline:  # A release may pin only a revision of the model folder's baseline.
+            color = replace(color, artifact_path="", artifact_sha256="")
+        release = replace(release, components=(*release.components, color))
     store = InspectionReleaseStore(root / ".inspection_releases")
     committed = store.commit(release)
     pointer = store.active_pointer(committed.scope)
