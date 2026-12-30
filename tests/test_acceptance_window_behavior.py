@@ -7,6 +7,12 @@ from unittest.mock import Mock
 
 import numpy as np
 import pytest
+from _line_release_helpers import (
+    LINE_REVISIONS,
+    activate_color_revision,
+    activate_release,
+    deploy_model,
+)
 from PyQt5.QtGui import QPixmap
 
 import app.acceptance.window as acceptance_window
@@ -217,6 +223,7 @@ def acceptance_ui(monkeypatch, tmp_path: Path, qtbot):
         color_revisions=tmp_path / ".color_revisions",
         color_baselines=tmp_path / ".color_baselines",
         color_profiles=tmp_path / ".color_profiles",
+        inspection_releases=tmp_path / ".inspection_releases",
     )
     monkeypatch.setattr(acceptance_window, "load_station_data_paths", lambda _root: paths)
     monkeypatch.setattr(acceptance_window, "ModelCatalog", _Catalog)
@@ -691,7 +698,7 @@ def test_color_model_selector_lists_usable_models_and_blocks_unusable_ones(
     window._reload_color_models()
 
     assert window.color_model_combo.count() == 3
-    assert window.color_model_combo.itemText(0) == "目前正式設定（不覆寫）"
+    assert window.color_model_combo.itemText(0) == "產線目前使用：模型資料夾的設定（尚未發版）"
     assert window.color_model_combo.itemData(1) is usable
     assert "無法使用" in window.color_model_combo.itemText(2)
     combo_model = window.color_model_combo.model()
@@ -985,6 +992,184 @@ def test_default_color_selection_leaves_inference_untouched(
     assert bundle.model_config.path.name == "config.yaml"
     assert dict(bundle.color_revision_overrides) == {}
     assert bundle.include_active_color_revisions is False
+
+
+@pytest.fixture
+def started_runs(monkeypatch):
+    """Record what each run would test, and every refusal shown to the operator."""
+    runs: list = []
+    refusals: list[str] = []
+
+    class _Worker:
+        def __init__(self, **kwargs) -> None:
+            runs.append(kwargs["artifact_bundle"])
+            for signal in ("outcome_ready", "progress_changed", "failed", "finished"):
+                setattr(self, signal, SimpleNamespace(connect=lambda _slot: None))
+
+        def start(self) -> None:
+            pass
+
+        def isRunning(self) -> bool:
+            return False
+
+    monkeypatch.setattr(acceptance_window, "InferenceBatchWorker", _Worker)
+    monkeypatch.setattr(
+        acceptance_window.QMessageBox,
+        "critical",
+        lambda _parent, _title, message: refusals.append(message),
+    )
+    monkeypatch.setattr(
+        acceptance_window.QMessageBox,
+        "question",
+        lambda *_args, **_kwargs: acceptance_window.QMessageBox.Yes,
+    )
+    return runs, refusals
+
+
+def _run_with(window, index: int) -> None:
+    window._worker = None
+    window.color_model_combo.setCurrentIndex(index)
+    window._start_inference(window._records[:1])
+
+
+def test_default_tests_what_the_line_runs_not_the_newest_deploy(
+    acceptance_ui, started_runs, tmp_path: Path
+) -> None:
+    """The line stays on its release after a deploy; so must the default.
+
+    On Cable1/A the default used the model folder's older colour baseline and
+    reported 51 false rejects where the line made 2.
+    """
+    window, _repository = acceptance_ui
+    runs, refusals = started_runs
+    release = activate_release(tmp_path, "1.0.6", display_version="inspection-v1.0.10")
+    newer_weight, _snapshot = deploy_model(tmp_path, "1.0.7")
+    window._reload_color_models()
+
+    combo = window.color_model_combo
+    assert combo.currentIndex() == 0
+    assert combo.itemText(0) == "產線目前使用：inspection-v1.0.10（模型 1.0.6）"
+    assert combo.itemText(1) == "模型資料夾的設定（已部署，不是產線在用的）"
+
+    _run_with(window, 0)
+    _run_with(window, 1)
+
+    assert refusals == []
+    line, folder = runs
+    detector = release.component_for_role("primary_detector")
+    assert line.version == "1.0.6"
+    assert line.model_weight.sha256 == detector.artifact_sha256
+    assert line.model_config.path == Path(detector.config_path)
+    assert line.color_model.sha256 == release.component_for_role("color_check").artifact_sha256
+    assert dict(line.color_revision_overrides) == LINE_REVISIONS
+    assert line.include_active_color_revisions is False
+    assert folder.model_weight.path == newer_weight.resolve()
+    assert folder.model_config.path.name == "config.yaml"
+    assert folder.color_model is None
+
+
+def test_release_without_a_colour_component_adds_no_colour_revision(
+    acceptance_ui, started_runs, tmp_path: Path
+) -> None:
+    window, _repository = acceptance_ui
+    runs, refusals = started_runs
+    baseline = tmp_path / "color_stats.json"
+    baseline.write_text('{"summary": {}}', encoding="utf-8")
+    activate_release(
+        tmp_path,
+        "1.0.6",
+        display_version="inspection-v1.0.2",
+        with_color=False,
+        settings=f"enable_color_check: true\ncolor_checker_type: stats\ncolor_model_path: {baseline.as_posix()}\n",
+    )
+    revision_id = activate_color_revision(tmp_path)
+    window._reload_color_models()
+
+    _run_with(window, 0)
+    _run_with(window, 1)
+
+    assert refusals == []
+    line, folder = runs
+    assert dict(line.color_revision_overrides) == {}
+    assert line.include_active_color_revisions is False
+    # The calibration is really active: the model folder, which has no release, uses it.
+    assert list(dict(folder.color_revision_overrides).values()) == [revision_id]
+
+
+def test_a_chosen_colour_is_paired_with_the_line_model(
+    acceptance_ui, started_runs, monkeypatch, tmp_path: Path
+) -> None:
+    window, _repository = acceptance_ui
+    runs, refusals = started_runs
+    activate_release(tmp_path, "1.0.6", display_version="inspection-v1.0.10")
+    deploy_model(tmp_path, "1.0.7")
+    other = tmp_path / "other_color.json"
+    other.write_text('{"summary": {}}', encoding="utf-8")
+    variant = AcceptanceColorVariant(
+        variant_id="color-other", label="完整顏色方案 / other", color_model_path=other
+    )
+    monkeypatch.setattr(
+        acceptance_window,
+        "discover_color_variants",
+        lambda *_args, **_kwargs: ColorVariantDiscovery(variants=(variant,)),
+    )
+    window._reload_color_models()
+
+    _run_with(window, 2)
+
+    assert refusals == []
+    assert runs[0].version == "1.0.6"
+    assert runs[0].color_model.path == other.resolve()
+
+
+def test_damaged_release_is_reported_and_nothing_replaces_it(
+    acceptance_ui, started_runs, tmp_path: Path
+) -> None:
+    window, _repository = acceptance_ui
+    runs, refusals = started_runs
+    release = activate_release(tmp_path, "1.0.6", display_version="inspection-v1.0.10")
+    Path(release.component_for_role("color_check").artifact_path).write_text("{}", encoding="utf-8")
+
+    window._reload_color_models()
+    _run_with(window, 0)
+
+    assert window.color_model_combo.itemText(0).startswith("產線目前使用：無法讀取發版（")
+    assert runs == []
+    assert len(refusals) == 1
+
+
+def test_release_changed_while_the_window_is_open_is_not_tested_under_the_old_name(
+    acceptance_ui, started_runs, tmp_path: Path
+) -> None:
+    window, _repository = acceptance_ui
+    runs, refusals = started_runs
+    activate_release(tmp_path, "1.0.6", display_version="inspection-v1.0.10")
+    window._reload_color_models()
+    activate_release(tmp_path, "1.0.7", display_version="inspection-v1.0.11")
+
+    window._start_inference(window._records[:1])
+
+    assert runs == []
+    assert "產線的發版已經改變" in refusals[0]
+    assert window.color_model_combo.itemText(0) == "產線目前使用：inspection-v1.0.11（模型 1.0.7）"
+
+    window._start_inference(window._records[:1])
+
+    assert [bundle.version for bundle in runs] == ["1.0.7"]
+
+
+def test_first_release_activated_while_the_window_is_open_is_noticed(
+    acceptance_ui, started_runs, tmp_path: Path
+) -> None:
+    window, _repository = acceptance_ui
+    runs, refusals = started_runs
+    activate_release(tmp_path, "1.0.6", display_version="inspection-v1.0.1")
+
+    window._start_inference(window._records[:1])
+
+    assert runs == []
+    assert "產線的發版已經改變" in refusals[0]
+    assert "inspection-v1.0.1" in window.color_model_combo.itemText(0)
 
 
 def test_annotated_previews_are_bounded_and_downscaled(

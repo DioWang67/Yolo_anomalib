@@ -31,6 +31,7 @@ from core.services.acceptance_artifacts import (
     AcceptanceArtifactError,
     resolve_configured_model_weight,
 )
+from core.services.model_version_registry import restore_station_local_fields
 from core.station_data import load_station_data_paths
 from core.types import DetectionResult
 from tools.cross_process_lock import (
@@ -760,6 +761,7 @@ class AcceptanceInferenceService:
         model_config_overrides: Mapping[tuple[str, str, str], str | Path] | None = None,
         model_weight_path_override: str | Path | None = None,
         color_model_path_override: str | Path | None = None,
+        restore_station_fields: bool = False,
     ):
         if system_factory is None:
             from core.detection_system import DetectionSystem
@@ -817,7 +819,7 @@ class AcceptanceInferenceService:
             if color_model.is_symlink() or not color_model.is_file():
                 raise AcceptanceDataError("Selected color baseline is missing or unsafe.")
             color_model_sha256 = _sha256_file(color_model)
-        if color_model is not None:
+        if color_model is not None or restore_station_fields:
             if not config_overrides:
                 raise AcceptanceDataError(
                     "A version-matched model config is required for artifact overrides."
@@ -831,13 +833,22 @@ class AcceptanceInferenceService:
                     payload = yaml.safe_load(source_config.read_text(encoding="utf-8")) or {}
                     if not isinstance(payload, dict):
                         raise AcceptanceDataError("Selected model config must be a YAML mapping.")
+                    if restore_station_fields:
+                        restored = _with_station_fields(
+                            payload, self.models_root.joinpath(*scope, "config.yaml")
+                        )
+                        if color_model is None and restored == payload:
+                            staged_overrides[scope] = source_config
+                            continue
+                        payload = restored
                     if model_weight is not None:
                         # The staged file lives in a temporary directory, so a
                         # formerly config-relative path must be made absolute.
                         payload["weights"] = str(model_weight)
-                    payload["enable_color_check"] = True
-                    payload["color_checker_type"] = "stats"
-                    payload["color_model_path"] = str(color_model)
+                    if color_model is not None:
+                        payload["enable_color_check"] = True
+                        payload["color_checker_type"] = "stats"
+                        payload["color_model_path"] = str(color_model)
                     staged_path = temporary_root / f"config-{index}.yaml"
                     staged_path.write_text(
                         yaml.safe_dump(
@@ -1146,6 +1157,22 @@ def machine_reason_codes(result: DetectionResult) -> tuple[str, ...]:
     if _machine_status(result) == "NG" and not reasons:
         reasons.add("OTHER")
     return tuple(sorted(reasons))
+
+
+def _with_station_fields(pinned: Mapping[str, Any], station_config: Path) -> dict[str, Any]:
+    """Give a pinned config the station's own fields, as the line does when it loads one.
+
+    Without them the images are measured with another day's colour sampling.
+    """
+    restored = dict(pinned)
+    if not station_config.is_file():
+        return restored
+    try:
+        live = yaml.safe_load(station_config.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError as exc:
+        raise AcceptanceDataError(f"工位的模型設定無法讀取：{station_config}") from exc
+    restore_station_local_fields(restored, live)
+    return restored
 
 
 def color_evidence(

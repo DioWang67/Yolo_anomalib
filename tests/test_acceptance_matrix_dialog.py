@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -10,14 +11,19 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from _line_release_helpers import activate_color_revision, activate_release, deploy_model
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QApplication
 
+import app.acceptance.matrix_dialog as matrix_dialog
 from app.acceptance.matrix_dialog import AcceptanceMatrixDialog
 from core import color_baseline_contract
 from core.services.acceptance_matrix import (
+    AcceptanceColorVariant,
     AcceptanceMatrixCombinationResult,
     AcceptanceMatrixResult,
     ColorAcceptanceMetrics,
+    ColorVariantDiscovery,
 )
 from core.services.color_baseline_recalibration import (
     ColorBaselineBuild,
@@ -135,6 +141,221 @@ def test_dialog_shows_incompatible_color_baseline_without_letting_it_run(
     ]
     assert "1 張已確認照片 × 1 組 = 1 次推論" in dialog.workload_label.text()
     assert "尚未建立任何顏色模型" in dialog.color_hint.text()
+    dialog.close()
+
+
+def _open_on_station(root: Path, inference_type: str = "yolo") -> AcceptanceMatrixDialog:
+    return AcceptanceMatrixDialog(
+        project_root=root,
+        repository=AcceptanceRepository(root / "acceptance" / "Cable1" / "A"),
+        product="Cable1",
+        area="A",
+        inference_type=inference_type,
+    )
+
+
+def _rows(table) -> list[tuple[str, bool]]:
+    return [
+        (table.item(row, 1).text(), table.item(row, 0).checkState() == Qt.Checked)
+        for row in range(table.rowCount())
+    ]
+
+
+def test_dialog_names_the_line_combination_after_a_newer_deploy(
+    tmp_path: Path, app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = activate_release(tmp_path, "1.0.6", display_version="inspection-v1.0.10")
+    _weight, newer_snapshot = deploy_model(tmp_path, "1.0.7")
+    color = release.component_for_role("color_check")
+    monkeypatch.setattr(
+        matrix_dialog,
+        "discover_color_variants",
+        lambda *_args, **_kwargs: ColorVariantDiscovery(
+            variants=(
+                AcceptanceColorVariant(variant_id="color-embedded", label="完整顏色基準"),
+                AcceptanceColorVariant(
+                    variant_id="color-active",
+                    label="目前正式逐色校正組合",
+                    include_active_revisions=True,
+                ),
+                # Same baseline, other revisions: a different setup from the line's.
+                AcceptanceColorVariant(
+                    variant_id="color-profile-other",
+                    label="完整顏色方案 / other",
+                    color_model_path=Path(color.artifact_path),
+                    color_model_sha256=color.artifact_sha256,
+                ),
+                AcceptanceColorVariant(
+                    variant_id="color-profile-line",
+                    label="完整顏色方案 / line",
+                    revision_overrides=color.revision_overrides,
+                    color_model_path=Path(color.artifact_path),
+                    color_model_sha256=color.artifact_sha256,
+                ),
+            )
+        ),
+    )
+
+    dialog = _open_on_station(tmp_path)
+
+    assert _rows(dialog.model_table) == [
+        ("YOLO 1.0.6（產線使用中）", True),
+        ("YOLO 1.0.7（已部署，尚未上線）", False),
+    ]
+    assert dialog._selected_models()[0].config_path == Path(
+        release.component_for_role("primary_detector").config_path
+    )
+    # A release made from this row must not pin config.yaml, which calibration rewrites.
+    newer = dialog.model_table.item(1, 0).data(matrix_dialog.VARIANT_ROLE)
+    assert newer.config_path == newer_snapshot.resolve()
+    assert [label for label, _checked in _rows(dialog.color_table)] == [
+        "完整顏色方案 / line（產線使用中）",  # First: the report compares the others with it.
+        "完整顏色基準",
+        "已啟用的逐色校正（產線以發版為準）",
+        "完整顏色方案 / other",
+    ]
+    dialog.close()
+
+
+def test_dialog_lists_the_line_model_once_when_nothing_newer_is_deployed(
+    tmp_path: Path, app: QApplication
+) -> None:
+    """The deployed record and the release share one weight: one row, the line's."""
+    activate_release(tmp_path, "1.0.6", display_version="inspection-v1.0.10")
+
+    dialog = _open_on_station(tmp_path)
+
+    assert _rows(dialog.model_table) == [("YOLO 1.0.6（產線使用中）", True)]
+    # The release's colour is not in the stored list here; it must still be offered.
+    assert _rows(dialog.color_table)[0][0] == "inspection-v1.0.10 / stats-1color-line（產線使用中）"
+    dialog.close()
+
+
+def test_dialog_still_offers_the_other_combinations_when_the_release_is_damaged(
+    tmp_path: Path, app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The way out of a damaged release is testing another one, so the list must work."""
+    release = activate_release(tmp_path, "1.0.6", display_version="inspection-v1.0.10")
+    Path(release.component_for_role("color_check").artifact_path).write_text("{}", encoding="utf-8")
+    activate_color_revision(tmp_path)
+    shown: list[str] = []
+    monkeypatch.setattr(
+        matrix_dialog.QMessageBox, "critical", lambda _parent, _title, message: shown.append(message)
+    )
+
+    dialog = _open_on_station(tmp_path)
+
+    assert len(shown) == 1
+    assert "產線的發版無法讀取" in shown[0]
+    # Not ticked and not called the line's: a run needs a choice made knowingly.
+    assert _rows(dialog.model_table) == [("YOLO 1.0.6（已部署，不確定是否上線）", False)]
+    assert [label for label, _checked in _rows(dialog.color_table)][:2] == [
+        "完整顏色基準（不套用校正修訂）",
+        "已啟用的逐色校正（產線以發版為準）",
+    ]
+    dialog.close()
+
+
+@pytest.fixture
+def started_requests(monkeypatch: pytest.MonkeyPatch):
+    """Record what each start would run and every refusal, without running anything."""
+    requests: list = []
+    refusals: list[str] = []
+
+    class _Worker:
+        def __init__(self, request, **_kwargs) -> None:
+            requests.append(request)
+            for signal in ("progress_changed", "completed", "failed", "cancelled", "finished"):
+                setattr(self, signal, SimpleNamespace(connect=lambda _slot: None))
+
+        def start(self) -> None:
+            pass
+
+    monkeypatch.setattr(matrix_dialog, "AcceptanceMatrixWorker", _Worker)
+    monkeypatch.setattr(
+        matrix_dialog.QMessageBox, "warning", lambda _parent, _title, message: refusals.append(message)
+    )
+    return requests, refusals
+
+
+def test_dialog_does_not_run_the_old_release_under_the_line_name(
+    tmp_path: Path, app: QApplication, started_requests
+) -> None:
+    requests, refusals = started_requests
+    activate_release(tmp_path, "1.0.6", display_version="inspection-v1.0.10")
+    dialog = _open_on_station(tmp_path)
+    activate_release(tmp_path, "1.0.7", display_version="inspection-v1.0.11")
+
+    dialog._start()
+
+    assert requests == []
+    assert "產線的發版已經改變" in refusals[0]
+    assert _rows(dialog.model_table)[0] == ("YOLO 1.0.7（產線使用中）", True)
+
+    dialog._start()
+
+    assert [model.identity.version for model in requests[0].model_variants] == ["1.0.7"]
+    dialog._worker = None
+    dialog.close()
+
+
+def test_dialog_runs_a_chosen_alternative_while_the_release_stays_damaged(
+    tmp_path: Path, app: QApplication, started_requests, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests, refusals = started_requests
+    monkeypatch.setattr(matrix_dialog.QMessageBox, "critical", lambda *_args: None)
+    release = activate_release(tmp_path, "1.0.6", display_version="inspection-v1.0.10")
+    Path(release.component_for_role("color_check").artifact_path).write_text("{}", encoding="utf-8")
+    dialog = _open_on_station(tmp_path)
+    dialog.model_table.item(0, 0).setCheckState(Qt.Checked)
+
+    dialog._start()
+
+    assert refusals == []
+    assert len(requests) == 1
+    dialog._worker = None
+    dialog.close()
+
+
+def test_dialog_does_not_call_an_anomalib_line_yolo(tmp_path: Path, app: QApplication) -> None:
+    activate_release(
+        tmp_path, "1.0.2", display_version="inspection-v1.0.1", with_color=False, model_type="anomalib"
+    )
+    deploy_model(tmp_path, "1.0.6")
+
+    dialog = _open_on_station(tmp_path, "anomalib")
+
+    # The YOLO model has its own release, so this list cannot say it is not live.
+    assert [label for label, _checked in _rows(dialog.model_table)] == [
+        "Anomalib 1.0.2（產線使用中）",
+        "YOLO 1.0.6（目前正式）",
+    ]
+    dialog.close()
+
+
+def test_dialog_names_the_line_colour_when_the_line_checks_none(
+    tmp_path: Path, app: QApplication
+) -> None:
+    activate_release(
+        tmp_path,
+        "1.0.6",
+        display_version="inspection-v1.0.11",
+        settings="enable_color_check: false\n",
+    )
+
+    dialog = _open_on_station(tmp_path)
+
+    assert _rows(dialog.color_table)[0] == ("inspection-v1.0.11 / 依模型設定，產線不檢查顏色（產線使用中）", True)
+    dialog.close()
+
+
+def test_dialog_without_a_release_keeps_its_labels(tmp_path: Path, app: QApplication) -> None:
+    deploy_model(tmp_path, "1.0.6")
+
+    dialog = _open_on_station(tmp_path)
+
+    assert _rows(dialog.model_table) == [("YOLO 1.0.6（目前正式）", True)]
+    assert _rows(dialog.color_table) == [("完整顏色基準（不套用校正修訂）", True)]
     dialog.close()
 
 

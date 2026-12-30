@@ -10,6 +10,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from _line_release_helpers import LINE_REVISIONS, activate_release, deploy_model
 
 from core import color_baseline_contract
 from core.services.acceptance_matrix import (
@@ -21,6 +22,7 @@ from core.services.acceptance_matrix import (
     build_registered_model_variant,
     build_release_acceptance_variants,
     discover_color_variants,
+    resolve_line_combination,
     run_acceptance_matrix,
 )
 from core.services.color_baseline_recalibration import (
@@ -30,6 +32,8 @@ from core.services.color_baseline_recalibration import (
 )
 from core.services.color_profile_store import ColorProfileStore
 from core.services.inspection_release_builder import build_draft_release
+from core.services.inspection_release_models import InspectionReleaseError
+from core.services.inspection_release_store import InspectionReleaseStore
 from core.services.model_acceptance import (
     AcceptanceInferenceOutcome,
     AcceptanceRecord,
@@ -490,6 +494,86 @@ def test_release_quick_validation_pair_uses_exact_draft_artifacts(
     assert color.include_active_revisions is False
 
 
+def _line(root: Path, inference_type: str = "yolo"):
+    return resolve_line_combination(
+        root / ".inspection_releases",
+        product="Cable1",
+        area="A",
+        inference_type=inference_type,
+        project_root=root,
+    )
+
+
+def test_line_combination_is_absent_until_a_release_is_active(tmp_path: Path) -> None:
+    deploy_model(tmp_path, "1.0.6")
+    assert _line(tmp_path) is None
+    assert not (tmp_path / ".inspection_releases").exists()
+
+    (tmp_path / ".inspection_releases").mkdir()
+    InspectionReleaseStore(tmp_path / ".inspection_releases")
+    assert _line(tmp_path) is None
+
+
+def test_line_combination_stays_on_the_release_after_a_newer_deploy(tmp_path: Path) -> None:
+    """Deploying a model changes the model folder, not what the line runs."""
+    release = activate_release(tmp_path, "1.0.6", display_version="inspection-v1.0.10")
+    newer_weight, _snapshot = deploy_model(tmp_path, "1.0.7")
+
+    line = _line(tmp_path)
+
+    detector = release.component_for_role("primary_detector")
+    color = release.component_for_role("color_check")
+    assert (line.release_id, line.release_version) == (release.release_id, "inspection-v1.0.10")
+    assert line.model.identity.version == "1.0.6"
+    assert line.model.weight_path == Path(detector.artifact_path)
+    assert line.model.weight_path != newer_weight.resolve()
+    assert line.model.config_path == Path(detector.config_path)
+    assert line.color.color_model_path == Path(color.artifact_path)
+    assert line.color.override_mapping() == LINE_REVISIONS
+    assert line.color.include_active_revisions is False
+
+
+@pytest.mark.parametrize(
+    ("pinned", "station_wide", "checks"),
+    [
+        ("enable_color_check: false\n", "enable_color_check: true\n", False),
+        ("enable_color_check: true\n", "enable_color_check: false\n", True),
+        ("", "enable_color_check: true\n", True),
+        ("", "", False),
+    ],
+)
+def test_line_combination_carries_no_colour_when_the_line_checks_none(
+    tmp_path: Path, pinned: str, station_wide: str, checks: bool
+) -> None:
+    """Switching the check off leaves the baseline in the release; the line ignores it."""
+    release = activate_release(
+        tmp_path, "1.0.6", display_version="inspection-v1.0.11", settings=pinned
+    )
+    assert release.component_for_role("color_check") is not None
+    (tmp_path / "config.yaml").write_text(station_wide, encoding="utf-8")
+
+    color = _line(tmp_path).color
+
+    assert (color.color_model_path is not None) is checks
+    assert bool(color.override_mapping()) is checks
+    assert ("不檢查顏色" in color.label) is not checks
+
+
+def test_line_combination_is_the_one_of_the_asked_model_type(tmp_path: Path) -> None:
+    activate_release(tmp_path, "1.0.6", display_version="inspection-v1.0.10")
+
+    assert _line(tmp_path, "anomalib") is None
+
+
+def test_line_combination_refuses_a_release_whose_settings_were_changed(tmp_path: Path) -> None:
+    release = activate_release(tmp_path, "1.0.6", display_version="inspection-v1.0.10")
+    pinned = Path(release.component_for_role("primary_detector").config_path)
+    pinned.write_text(pinned.read_text(encoding="utf-8") + "edited: true\n", encoding="utf-8")
+
+    with pytest.raises(InspectionReleaseError):
+        _line(tmp_path)
+
+
 def test_color_discovery_lists_embedded_active_and_exact_revision(
     tmp_path: Path,
 ) -> None:
@@ -607,6 +691,24 @@ def test_color_discovery_lists_embedded_active_and_exact_revision(
     )
     assert profile_variant.color_model_path == profile.color_model_path
     assert profile_variant.revision_overrides == profile.revision_overrides
+
+    # One damaged package is withheld with its reason; the rest of the list survives it.
+    profile.color_model_path.write_text("{}", encoding="utf-8")
+    damaged = discover_color_variants(
+        revisions_root,
+        product="Cable1",
+        area="A",
+        model_type="yolo",
+        profiles_root=tmp_path / ".color_profiles",
+    )
+    assert [item.variant_id for item in damaged.variants] == [
+        "color-embedded",
+        "color-active",
+        "color-black-color-v1.0.1",
+    ]
+    assert [(item.label, item.reason) for item in damaged.exclusions] == [
+        (f"完整顏色方案 / {profile.package_id}", "顏色方案基準檔完整性驗證失敗。")
+    ]
 
 
 def test_profile_from_a_superseded_baseline_is_excluded_like_its_source(
