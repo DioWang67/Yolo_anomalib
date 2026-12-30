@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from typing import Any
 
 from core.exceptions import ResultPersistenceError
 from core.pipeline.context import DetectionContext
-from core.position_validator import PositionValidator
+from core.position_validator import (
+    PositionValidator,
+    describe_missing_standard_boxes,
+    find_missing_standard_boxes,
+)
 from core.services.color_checker import (
     COLOR_CHECK_EVALUATED_STATUS,
     COLOR_CHECK_NO_DETECTIONS_STATUS,
@@ -34,6 +39,40 @@ EXPECTED_ITEMS_LOOKUP_FAILED_STATUS = "expected_items_lookup_failed"
 #: evaluated because its enable flag could not be read. Distinct from a normal
 #: position FAIL, which annotates detections with ``position_status``.
 POSITION_CONFIG_LOOKUP_FAILED_STATUS = "position_config_lookup_failed"
+
+#: ``position_check.status`` marking a position check that could not judge every
+#: expected part because some have no standard box to be compared with.
+POSITION_BOXES_MISSING_STATUS = "position_boxes_missing"
+
+
+def check_standard_boxes(
+    expected_items: Iterable[str] | None,
+    expected_boxes: Mapping[str, Any] | None,
+    detections: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Return the ``position_check`` failure for parts without a standard box.
+
+    Which copy lacks its box is unknown, so all of them become ``UNKNOWN``; a part
+    called shifted or extra would send the operator looking for a fault on the board.
+    """
+    missing = find_missing_standard_boxes(expected_items, expected_boxes)
+    if not missing:
+        return None
+    for det in detections:
+        if det.get("class") in missing:
+            det["position_status"] = "UNKNOWN"
+    return {
+        "is_ok": False,
+        "status": POSITION_BOXES_MISSING_STATUS,
+        "missing_boxes": {
+            part: {"required": required, "configured": configured}
+            for part, (required, configured) in missing.items()
+        },
+        "error": (
+            f"位置檢測缺少標準框：{describe_missing_standard_boxes(missing)}，"
+            "無法判定。請補齊設定。"
+        ),
+    }
 
 
 class Step:
@@ -664,6 +703,14 @@ class PositionCheckStep(Step):
         # Validate and update status
         dets = validator.validate(detections)
         ctx.result["detections"] = dets
+        if failure := check_standard_boxes(
+            validator.config.get_items_by_area(self.product, self.area),
+            validator.expected_boxes,
+            dets,
+        ):
+            ctx.result.update(position_check=failure, error=failure["error"])
+            ctx.status = DETECTION_FAIL_STATUS
+            self.logger.error(failure["error"])
         missing = ctx.result.get("missing_items", [])
         try:
             new_status = validator.evaluate_status(dets, missing)

@@ -22,7 +22,10 @@ from core.exceptions import (
     ModelInitializationError,
     ResourceExhaustionError,
 )
-from core.pipeline.steps import POSITION_CONFIG_LOOKUP_FAILED_STATUS
+from core.pipeline.steps import (
+    POSITION_CONFIG_LOOKUP_FAILED_STATUS,
+    check_standard_boxes,
+)
 from core.position_validator import PositionValidator
 from core.runtime_preflight import validate_runtime_for_model
 from core.services.alignment import (
@@ -282,6 +285,11 @@ class YOLOInferenceModel(BaseInferenceModel):
             if position_enabled:
                 validator = PositionValidator(self.config, product, area)
                 detections = validator.validate(detections)
+                if failure := check_standard_boxes(
+                    expected_items, position_cfg.get("expected_boxes"), detections
+                ):
+                    self.logger.logger.error(failure["error"])
+                    position_failure = {"position_check": failure, "error": failure["error"]}
                 layout_alignment = getattr(
                     validator,
                     "last_alignment",

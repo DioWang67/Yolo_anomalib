@@ -225,6 +225,51 @@ class TestPositionCheckStep:
 
         assert base_context.status == "DETECTION_FAIL"
 
+    # --- an expected part without a standard box was never position-checked ----
+
+    def _run_without_led2_box(self, mock_env, ctx, **result):
+        ctx.config.position_config = _POSITION_CONFIG
+        ctx.config.expected_items = {"TestProduct": {"TestArea": ["LED1", "LED2"]}}
+        ctx.result.update(result)
+        PositionCheckStep(mock_env.logger, ctx.product, ctx.area).run(ctx)
+
+    def test_a_missing_standard_box_fails_the_step_and_the_board(
+        self, mock_env, base_context
+    ):
+        self._run_without_led2_box(
+            mock_env,
+            base_context,
+            detections=[
+                {"class": "LED1", "cx": 50, "cy": 50},
+                {"class": "LED2", "cx": 10, "cy": 10},
+            ],
+        )
+
+        assert base_context.status == "DETECTION_FAIL"
+        assert base_context.result["position_check"]["status"] == "position_boxes_missing"
+        assert "LED2" in base_context.result["error"]
+        # Not judged is neither in the wrong place nor an extra part.
+        assert [d["position_status"] for d in base_context.result["detections"]] == [
+            "CORRECT",
+            "UNKNOWN",
+        ]
+        finalize_status(base_context)
+        assert base_context.status == "DETECTION_FAIL"
+
+    def test_a_missing_standard_box_does_not_hide_a_missing_part(
+        self, mock_env, base_context
+    ):
+        self._run_without_led2_box(
+            mock_env,
+            base_context,
+            detections=[{"class": "LED1", "cx": 50, "cy": 50}],
+            missing_items=["LED2"],
+        )
+        finalize_status(base_context)
+
+        assert base_context.status == "DETECTION_FAIL"
+        assert base_context.result["decision"]["reasons"] == ["MISSING"]
+
     def test_config_lookup_failure_is_logged_with_context(
         self, mock_env, base_context, caplog
     ):

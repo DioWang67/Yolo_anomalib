@@ -21,6 +21,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from core.model_config_fields import merge_model_layer  # noqa: E402
+from core.position_validator import (  # noqa: E402
+    describe_missing_standard_boxes,
+    find_missing_standard_boxes,
+)
 from core.services.production_rules import resolve_line_config  # noqa: E402
 
 
@@ -124,14 +128,14 @@ def run_readiness_checks(
         not position_required or bool(expected_boxes),
         f"expected box count={len(expected_boxes)}",
     )
-    missing_box_classes = _missing_expected_box_classes(expected_items, expected_boxes)
+    missing_boxes = find_missing_standard_boxes(expected_items, expected_boxes)
     _add(
         checks,
         "expected_box_coverage",
-        not position_required or not missing_box_classes,
-        "all expected item classes have at least one expected box"
-        if not missing_box_classes
-        else f"missing expected boxes for: {', '.join(missing_box_classes)}",
+        not position_required or not missing_boxes,
+        "every expected item has its own expected box"
+        if not missing_boxes
+        else f"missing expected boxes for: {describe_missing_standard_boxes(missing_boxes)}",
     )
 
     conf = _as_float(config.get("conf_thres"), default=0.25)
@@ -361,18 +365,6 @@ def _position_config(config: dict[str, Any], product: str, area: str) -> dict[st
         return {}
     area_cfg = values.get(product, {}).get(area, {})
     return area_cfg if isinstance(area_cfg, dict) else {}
-
-
-def _missing_expected_box_classes(expected_items: list[str], expected_boxes: dict[str, Any]) -> list[str]:
-    box_bases = {_base_class_name(str(key)) for key in expected_boxes}
-    return sorted({item for item in expected_items if item not in box_bases})
-
-
-def _base_class_name(key: str) -> str:
-    idx = key.rfind("#")
-    if idx > 0 and key[idx + 1 :].isdigit():
-        return key[:idx]
-    return key
 
 
 def _as_float(value: Any, *, default: float) -> float:

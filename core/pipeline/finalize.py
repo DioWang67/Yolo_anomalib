@@ -37,8 +37,10 @@ One signal cannot be recomputed: a check that never ran. ``count_check`` failing
 to read its expected-items config leaves no missing/unexpected items behind, and
 ``position_check`` failing to read its enable flag never annotates
 ``position_status``, so those FAILs are carried through explicitly rather than
-re-derived. Checks that *did* run and merely failed to publish their verdict are
-re-derived normally from the signals they already wrote.
+re-derived. The same goes for an expected part without a standard box: nothing
+compared its position, and its ``UNEXPECTED`` mark does not fail a board. Checks
+that *did* run and merely failed to publish their verdict are re-derived normally
+from the signals they already wrote.
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ from typing import Any
 
 from core.pipeline.steps import (
     EXPECTED_ITEMS_LOOKUP_FAILED_STATUS,
+    POSITION_BOXES_MISSING_STATUS,
     POSITION_CONFIG_LOOKUP_FAILED_STATUS,
 )
 from core.services.decision_engine import InspectionDecisionEngine, InspectionStatus
@@ -59,6 +62,7 @@ _TERMINAL = {"INFERENCE_ERROR", "ERROR", "CANCELED"}
 _UNEVALUATED = frozenset(
     {
         EXPECTED_ITEMS_LOOKUP_FAILED_STATUS,
+        POSITION_BOXES_MISSING_STATUS,
         POSITION_CONFIG_LOOKUP_FAILED_STATUS,
     }
 )

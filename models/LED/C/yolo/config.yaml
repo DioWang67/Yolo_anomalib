@@ -51,6 +51,10 @@ max_crops_per_frame: 0
 model_version: 1.0.0
 output_dir: Result
 png_compression: 3
+pipeline:
+- color_check
+- count_check
+- save_results
 position_config:
   PCBA1:
     A:
@@ -88,5 +92,8 @@ save_crops: false
 save_fail_only: true
 save_original: true
 save_processed: false
+steps:
+  count_check:
+    strict: true
 timeout: 1
 weights: models/LED/C/yolo/weights/LED_color_mixing_v1.0.0_20260210.onnx

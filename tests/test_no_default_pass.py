@@ -141,3 +141,46 @@ def test_unreadable_position_settings_survive_fusion(yolo_result):
 
     assert _final_status(result) == "DETECTION_FAIL"
     assert "位置檢測的設定讀不到" in result["error"]
+
+
+_BOX = {"x1": 0, "y1": 0, "x2": 20, "y2": 20}
+
+
+def _position(boxes: dict, *, enabled: bool = True) -> dict:
+    return {"P": {"A": {"enabled": enabled, "expected_boxes": boxes}}}
+
+
+@pytest.mark.parametrize("boxes", [{}, {"nut": _BOX}, {"Bolt": _BOX}])
+def test_a_part_without_a_standard_box_fails_the_board(yolo_result, boxes):
+    result = yolo_result(_position(boxes))
+
+    assert _final_status(result) == "DETECTION_FAIL"
+    assert result["error"] == "位置檢測缺少標準框：bolt，無法判定。請補齊設定。"
+    assert result["position_check"]["missing_boxes"] == {
+        "bolt": {"required": 1, "configured": 0}
+    }
+
+
+def test_a_complete_set_of_standard_boxes_still_passes(yolo_result):
+    result = yolo_result(_position({"bolt": _BOX}))
+
+    assert _final_status(result) == "PASS"
+    assert "position_check" not in result
+    assert "error" not in result
+
+
+def test_standard_boxes_do_not_matter_while_the_check_is_off(yolo_result):
+    result = yolo_result(_position({}, enabled=False))
+
+    assert _final_status(result) == "PASS"
+    assert "position_check" not in result
+
+
+def test_a_missing_standard_box_survives_fusion(yolo_result):
+    result = _fusion(
+        yolo=yolo_result(_position({})),
+        anomalib={"status": "PASS", "is_anomaly": False, "anomaly_score": 0.1},
+    )
+
+    assert _final_status(result) == "DETECTION_FAIL"
+    assert "缺少標準框：bolt" in result["error"]
