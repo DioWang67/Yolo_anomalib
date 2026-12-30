@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.8.3] - 2026-12-30
+
+PATCH on 2.8.2, cut the day #136 merged. The deployment gate of a retrain judges
+with the colour the line runs. Update together with Yolo11_auto_train 0.10.1, which
+passes the new option; with an older one the gate behaves as before. The inspection
+itself is unchanged.
+
 ### Fixed
 - The deployment gate of a retrain (gate 5) can judge with the colour the line runs.
   `python -m app.acceptance.headless` takes `--inspection-releases-root`; with it the
