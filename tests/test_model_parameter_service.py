@@ -250,7 +250,7 @@ def test_station_write_failure_after_the_draft_is_reported(released: dict[str, P
     assert result.candidate is not None
     assert result.candidate.outcome is ParameterCandidateOutcome.CREATED
     assert result.backup_path is None
-    assert "deployment is in progress" in result.station_error
+    assert "模型正在部署" in result.station_error
     assert released["live"].read_bytes() == before
 
 

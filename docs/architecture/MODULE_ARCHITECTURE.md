@@ -408,7 +408,7 @@ splitting them invites readers to convert one into the other.
 | --- | --- | --- |
 | Single-flight inference lock `_inference_lock` | `DetectionSystem` | One inference at a time; a busy call returns ERROR |
 | Model cache lock and activation lock | `ModelManager` | Engine cache and safe replacement |
-| `.deploy.lock/` directory lock | `models/P/A/<type>/` | Version activation and config edits; **shared with Yolo11_auto_train's deploy** |
+| `.deploy.lock/` directory lock | `models/P/A/<type>/` | Version activation and config edits; **shared with Yolo11_auto_train's deploy**, which adds `owner.json` and clears a lock whose owner is gone. A lock without it is never cleared automatically |
 | `deployment-publication.lock` | `.color_revisions/locks/` | Color revision publication; shared with the training deploy |
 | Inspection release store locks | `inspection_release_store` | One per scope plus a cross-process lock |
 | Handoff `export.lock` | `<training_data>/.operator_handoff/` | Serialises retraining handoff exports |
@@ -422,7 +422,8 @@ Threads:
 - a `QThreadPool` decodes images (`async_image_service`);
 - fusion uses a two-thread executor;
 - Excel, image-queue, company-sync and maintenance threads run in the background;
-- retraining runs as a windowless **subprocess** (`training_launcher`).
+- retraining runs as a windowless **subprocess** (`training_launcher`) that writes its
+  output to `worker.log` itself, so it does not need this program to stay open.
 
 Image caches:
 

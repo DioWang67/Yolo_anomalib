@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import subprocess
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -32,8 +31,8 @@ from app.gui import theme
 from app.gui.dialog_geometry import configure_responsive_dialog
 from app.gui.training_launcher import (
     TrainingLaunchError,
-    WorkerOutputReader,
     launch_retraining_worker,
+    watch_worker,
 )
 from core.services.deployment_liveness import (
     DeploymentLiveness,
@@ -460,7 +459,6 @@ class ModelUpdateStatusDialog(QDialog):
         self._embedded = bool(embedded)
         self._load_generation = 0
         self._load_worker: ModelUpdateJobLoadWorker | None = None
-        self._worker_readers: list[WorkerOutputReader] = []
         self._refresh_pending = False
         self._restore_initial_pending = True
         self._closed = False
@@ -1124,7 +1122,7 @@ class ModelUpdateStatusDialog(QDialog):
         # cmd.exe: the old path raised a console over the inspection screen,
         # and reported a failure to start as nothing happening at all.
         try:
-            process = launch_retraining_worker(
+            worker = launch_retraining_worker(
                 training_root=training_root,
                 handoff_path=job.handoff_path,
             )
@@ -1136,7 +1134,7 @@ class ModelUpdateStatusDialog(QDialog):
                 self._text("補訓啟動失敗。", "Failed to start retraining."),
             )
             return
-        self._retain_worker(process)
+        watch_worker(worker)
         self._resume_requests[job.job_id] = (job.state, job.updated_at)
         # A stop asked for earlier ended the previous run, not this one.
         self._cancel_requested_job_ids.discard(job.job_id)
@@ -1305,30 +1303,7 @@ class ModelUpdateStatusDialog(QDialog):
             self._load_worker.requestInterruption()
         # The worker processes keep running on purpose -- they are the
         # retraining, and closing this view must not abandon a half-finished
-        # model update. Only the readers are released.
-        for reader in self._worker_readers:
-            if reader.isRunning():
-                reader.requestInterruption()
-        self._worker_readers.clear()
-
-    def _retain_worker(self, process: subprocess.Popen[str]) -> None:
-        """Drain a started worker's output and keep its reader alive.
-
-        Both halves matter. The launcher gives the child a pipe, and a pipe
-        nobody reads stops the child once its buffer fills -- a retrain that
-        dies silently part-way through. And a ``QThread`` that goes out of
-        scope while running takes the interpreter down with it, so the reader
-        is held until this view is gone.
-        """
-        reader = WorkerOutputReader(process)
-        reader.line_ready.connect(
-            lambda line: logger.info("[retraining] %s", line)
-        )
-        reader.finished_with_code.connect(
-            lambda code: logger.info("Retraining worker exited with %s", code)
-        )
-        self._worker_readers.append(reader)
-        reader.start()
+        # model update. Nothing here belongs to them.
 
     def shutdown(self) -> None:
         """Stop refreshing and release the load worker.

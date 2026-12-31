@@ -9,20 +9,19 @@ from __future__ import annotations
 
 import logging
 import re
-import subprocess
 import sys
 from collections.abc import Callable
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
-from app.gui.training_launcher import TrainingLaunchError, WorkerOutputReader
+from app.gui.training_launcher import LaunchedWorker, TrainingLaunchError, WorkerLogWatcher
 
 logger = logging.getLogger(__name__)
 
 IDLE, OPENING, OPEN = "idle", "opening", "open"
 
 #: Printed by the training tool (``picture_tool.gui.app``) once its window is up.
-_WINDOW_READY = re.compile(r"WINDOW_READY (\d+)")
+_WINDOW_READY = re.compile(r"^WINDOW_READY (\d+)\n", re.MULTILINE)
 #: The launcher's lines that say what went wrong.
 _REASON = re.compile(r"ERROR|Error|Missing/failed")
 
@@ -48,7 +47,7 @@ class TrainingWorkbench(QObject):
 
     def __init__(
         self,
-        launch: Callable[[], subprocess.Popen[str]],
+        launch: Callable[[], LaunchedWorker],
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -57,10 +56,12 @@ class TrainingWorkbench(QObject):
         #: Training tools up to 0.9.0 never report their window. Longer than a
         #: slow start, so that a slow computer is not taken for an old version.
         self.timeout_ms = 60_000
-        #: Kept until the end: a QThread must not be collected while it runs.
-        self.readers: list[WorkerOutputReader] = []
+        #: The tool started last; an earlier one no longer counts.
+        self._worker: LaunchedWorker | None = None
         self._window = 0
-        self._output: list[str] = []
+        self._looking = QTimer(self)
+        self._looking.setInterval(500)
+        self._looking.timeout.connect(self.look_for_window)
         self._timeout = QTimer(self)
         self._timeout.setSingleShot(True)
         self._timeout.timeout.connect(lambda: self._set_state(IDLE))
@@ -72,37 +73,41 @@ class TrainingWorkbench(QObject):
         if self.state != IDLE:
             return
         try:
-            process = self.launch()
+            worker = self._worker = self.launch()
         except TrainingLaunchError as exc:
             self.failed.emit(str(exc))
             return
-        self._output = []
-        reader = WorkerOutputReader(process)
-        reader.line_ready.connect(lambda line: self._on_line(reader, line))
-        reader.finished_with_code.connect(lambda code: self._on_closed(reader, code))
-        self.readers.append(reader)
+        watcher = WorkerLogWatcher(worker, parent=self)
+        watcher.finished_with_code.connect(lambda code: self._on_closed(worker, code))
         self._set_state(OPENING)
         self._timeout.start(self.timeout_ms)
-        reader.start()
+        self._looking.start()
 
-    def _on_line(self, reader: WorkerOutputReader, line: str) -> None:
-        logger.info("[training-workbench] %s", line)
-        if reader is not self.readers[-1]:
-            return
-        self._output.append(line)
-        ready = _WINDOW_READY.fullmatch(line)
+    def _printed(self) -> str:
+        """What the tool has printed so far; the last line may be half there."""
+        try:
+            return self._worker.log_path.read_text(encoding="utf-8", errors="replace") if self._worker else ""
+        except OSError as exc:
+            logger.debug("The training tool's output cannot be read: %s", exc)
+            return ""
+
+    def look_for_window(self) -> None:
+        ready = _WINDOW_READY.search(self._printed())
         if ready:
+            self._looking.stop()
             self._window = int(ready[1])
             self._set_state(OPEN)
 
-    def _on_closed(self, reader: WorkerOutputReader, code: int) -> None:
-        if reader is not self.readers[-1]:
+    def _on_closed(self, worker: LaunchedWorker, code: int) -> None:
+        if worker is not self._worker:
             return
+        self._looking.stop()
         came_up = self.state == OPEN
         self._set_state(IDLE)
         if code and not came_up:
-            reasons = [line for line in self._output if _REASON.search(line)]
-            self.failed.emit("\n".join((reasons or self._output)[-6:]))
+            output = self._printed().split("\n")
+            reasons = [line for line in output if _REASON.search(line)]
+            self.failed.emit("\n".join((reasons or output)[-6:]).strip())
 
     def _set_state(self, state: str) -> None:
         self._timeout.stop()

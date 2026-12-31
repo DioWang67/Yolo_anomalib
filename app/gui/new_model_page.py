@@ -26,7 +26,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import IO, Any
+from typing import Any
 
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
@@ -111,7 +111,7 @@ class NewModelSources:
     class_names_for: Callable[[str, str], Sequence[str]]
     #: ``request_path -> process``; the process ends when LabelImg closes.
     launch_labelimg: Callable[[Path], Any]
-    #: ``handoff_path -> process``; the headless training worker.
+    #: ``handoff_path -> LaunchedWorker``; the headless training worker.
     launch_training: Callable[[Path], Any]
     is_inspection_running: Callable[[], bool] = lambda: False
     #: The page only writes inside an engineering session.
@@ -436,7 +436,6 @@ class NewModelPage(QWidget):
         self._labelimg_process: Any = None
         self._labelimg_reader: Any = None
         self._labelimg_tail: list[str] = []
-        self._training_processes: list[tuple[Any, Any]] = []
         #: ``(job_id, started)`` while a retried worker has not reported yet.
         self._retry_pending: tuple[str, float] | None = None
         #: The new product whose models were reloaded from here, by job id.
@@ -1107,31 +1106,15 @@ class NewModelPage(QWidget):
         under memory pressure) writes no Python traceback anywhere; its own
         console output is the only record, so it is kept, not discarded.
         """
-        process = self._sources.launch_training(handoff)
-        log_path = Path(handoff).parent / "worker.log"
-        handle: IO[str] | None
-        try:
-            handle = log_path.open("a", encoding="utf-8")
-        except OSError:
-            handle = None
+        from app.gui.training_launcher import watch_worker
 
-        def on_line(line: str) -> None:
-            if handle is not None:
-                handle.write(line + "\n")
-                handle.flush()
+        watcher = watch_worker(self._sources.launch_training(handoff))
+        watcher.finished_with_code.connect(self._on_training_ended)
 
-        def on_done(code: int) -> None:
-            if handle is not None:
-                handle.write(f"[worker exited with code {code}]\n")
-                handle.close()
-            # Its status file is final now, whatever it says.
-            self._retry_pending = None
-            self._refresh_submitted()
-
-        reader = self._read_output(process, on_line, on_done)
-        if reader is None and handle is not None:
-            handle.close()
-        self._training_processes.append((process, reader))
+    def _on_training_ended(self, _code: int) -> None:
+        # Its status file is final now, whatever it says.
+        self._retry_pending = None
+        self._refresh_submitted()
 
     def _reset_scope_fields(self) -> None:
         self.product_edit.clear()

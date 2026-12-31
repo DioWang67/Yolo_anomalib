@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -58,15 +60,27 @@ SCALAR_FIELDS: tuple[str, ...] = (
 DEPLOY_LOCK_NAME = ".deploy.lock"
 
 
+def describe_deploy_lock(lock_path: Path) -> str:
+    """Say what holds the lock since when, and what to do if nothing does."""
+    try:
+        owner = json.loads((lock_path / "owner.json").read_text(encoding="utf-8"))
+        started = datetime.fromisoformat(owner["created_at"]).astimezone()
+    except (OSError, ValueError, KeyError, TypeError):  # this program's own, or an older release's
+        return f"模型正在部署或被其他人切換，請稍後再試。\n如果確定沒有人在使用，請工程師刪除：\n{lock_path}"
+    when = f"{started:%H:%M}" if started.date() == datetime.now().date() else f"{started:%m-%d %H:%M}"
+    return (
+        f"模型正在部署（{when} 開始），請稍後再試。\n"
+        f"如果確定沒有部署在進行，請重新部署一次，或請工程師刪除：\n{lock_path}"
+    )
+
+
 def _acquire_deploy_lock(config_path: Path) -> Path:
     """Atomically acquire the station lock shared with training deployment."""
     lock_path = config_path.parent / DEPLOY_LOCK_NAME
     try:
         lock_path.mkdir()
     except FileExistsError:
-        raise ModelConfigEditError(
-            f"Model deployment is in progress; config edit is blocked: {lock_path}"
-        ) from None
+        raise ModelConfigEditError(describe_deploy_lock(lock_path)) from None
     except OSError as exc:
         raise ModelConfigEditError(
             f"Unable to acquire the model deployment lock: {lock_path}: {exc}"

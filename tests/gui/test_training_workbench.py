@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from PyQt5.QtCore import QSettings
@@ -16,7 +17,7 @@ from PyQt5.QtWidgets import QMessageBox
 import app.gui.training_workbench as workbench_module
 from app.gui.main_window import DetectionSystemGUI
 from app.gui.panels.control_panel import ControlPanel
-from app.gui.training_launcher import TrainingLaunchError
+from app.gui.training_launcher import LaunchedWorker, TrainingLaunchError
 from app.gui.training_workbench import IDLE, OPEN, OPENING, TrainingWorkbench
 
 pytestmark = pytest.mark.gui
@@ -32,22 +33,25 @@ for line in sys.stdin:
 
 
 class _Tool:
-    """Stands in for the launcher with real processes and real pipes."""
+    """Stands in for the launcher with real processes that print into real files."""
 
-    def __init__(self) -> None:
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
         self.started: list[subprocess.Popen[str]] = []
 
-    def __call__(self) -> subprocess.Popen[str]:
-        process = subprocess.Popen(
-            [sys.executable, "-c", _CHILD],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-        )
+    def __call__(self) -> LaunchedWorker:
+        path = self.folder / f"tool_{len(self.started)}.log"
+        with path.open("ab") as log:
+            process = subprocess.Popen(
+                [sys.executable, "-c", _CHILD],
+                stdin=subprocess.PIPE,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+            )
         self.started.append(process)
-        return process
+        return LaunchedWorker(process, path)
 
     def say(self, line: str, index: int = -1) -> None:
         stream = self.started[index].stdin
@@ -57,8 +61,8 @@ class _Tool:
 
 
 @pytest.fixture
-def tool():
-    tool = _Tool()
+def tool(tmp_path):
+    tool = _Tool(tmp_path)
     yield tool
     for process in tool.started:
         process.kill()
@@ -73,11 +77,7 @@ def workbench(tool, qtbot, monkeypatch):
     bench.raised = raised
     bench.failures = []
     bench.failed.connect(bench.failures.append)
-    yield bench
-    for process in tool.started:
-        process.kill()
-    for reader in bench.readers:
-        assert reader.wait(5000)
+    return bench
 
 
 def test_the_button_is_busy_until_the_window_is_really_there(workbench, tool, qtbot):
@@ -85,11 +85,66 @@ def test_the_button_is_busy_until_the_window_is_really_there(workbench, tool, qt
     assert workbench.state == OPENING
 
     tool.say("[ picture-tool doctor ]")
-    qtbot.wait(100)
+    qtbot.wait(1200)  # two turns of the timer that reads the output
     assert workbench.state == OPENING
 
     tool.say("WINDOW_READY 4242")
     qtbot.waitUntil(lambda: workbench.state == OPEN)
+
+
+class _Process:
+    pid = 1
+    code: int | None = None
+
+    def poll(self) -> int | None:
+        return self.code
+
+
+def _write(path: Path, data: bytes) -> None:
+    with path.open("ab") as log:
+        log.write(data)
+
+
+def test_the_window_is_found_in_half_written_and_garbled_output(
+    qtbot, monkeypatch, tmp_path
+):
+    """The file is read while the tool writes it, so a read can stop anywhere."""
+    raised: list[int] = []
+    monkeypatch.setattr(workbench_module, "bring_to_front", raised.append)
+    path = tmp_path / "tool.log"
+    path.touch()
+    bench = TrainingWorkbench(lambda: LaunchedWorker(_Process(), path))
+    bench.open()
+
+    for written in (b"\r 10%\r 20%", b"\xff\xfe\n 30%\r", b"WINDOW_REA"):
+        _write(path, written)
+        bench.look_for_window()
+        assert bench.state == OPENING
+    _write(path, b"DY 12")
+    bench.look_for_window()
+    assert bench.state == OPENING, "12 is only the first half of the window's number"
+    _write(path, b"34\n")
+    bench.look_for_window()
+
+    assert bench.state == OPEN
+    bench.open()
+    assert raised == [1234]
+
+
+def test_a_reason_without_a_line_end_is_still_shown(qtbot, tmp_path):
+    """A tool that crashes may not finish its last line, nor its progress bar."""
+    path, process = tmp_path / "tool.log", _Process()
+    path.touch()
+    bench = TrainingWorkbench(lambda: LaunchedWorker(process, path))
+    failures: list[str] = []
+    bench.failed.connect(failures.append)
+    bench.open()
+
+    _write(path, b"torch : OK\n 10%\rERROR: out of memory")
+    process.code = 1
+    qtbot.waitUntil(lambda: bool(failures))
+
+    assert failures == ["ERROR: out of memory"]
 
 
 def test_pressing_again_never_opens_a_second_tool(workbench, tool, qtbot):
@@ -164,8 +219,8 @@ def test_an_earlier_tool_does_not_change_the_state_of_the_current_one(
     workbench.timeout_ms = 60_000
     workbench.open()
     tool.say("exit 1", index=0)
-    qtbot.waitUntil(lambda: workbench.readers[0].isFinished())
-    qtbot.wait(50)
+    tool.started[0].wait(5)
+    qtbot.wait(1200)
 
     assert workbench.state == OPENING
     assert workbench.failures == []

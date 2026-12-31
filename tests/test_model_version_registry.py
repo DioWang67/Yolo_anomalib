@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import datetime
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import pytest
 import yaml
 
 from core.services.model_version_registry import (
+    ModelVersionBusyError,
     ModelVersionRegistry,
     ModelVersionRegistryError,
 )
@@ -303,6 +305,33 @@ def test_activate_rejects_artifact_with_wrong_hash(tmp_path: Path) -> None:
 
     config = yaml.safe_load((target / "config.yaml").read_text(encoding="utf-8"))
     assert config["weights"].endswith(current_name)
+
+
+@pytest.mark.parametrize("owner", [{"pid": 1234, "created_at": "2026-12-30T17:45:00"}, None])
+def test_activate_says_who_blocks_it_and_leaves_the_lock(tmp_path: Path, owner: dict | None) -> None:
+    """Also while only one of the two projects has been updated."""
+    models_root, target = _create_target(tmp_path)
+    for version in ("1.0.0", "1.0.1"):
+        _add_version(
+            target, f"PCBA1_A_v{version}_20260101.pt", version.encode(),
+            version=version, trained_at="2026-01-01T10:00:00+08:00",
+        )
+    current = {"weights": "models/PCBA1/A/yolo/weights/PCBA1_A_v1.0.1_20260101.pt"}
+    _write_yaml(target / "config.yaml", current)
+    registry = ModelVersionRegistry(models_root, lock_timeout=0.0)
+    old = next(record for record in registry.list_versions() if not record.is_current)
+    lock = target / ".deploy.lock"
+    lock.mkdir()
+    if owner is not None:
+        (lock / "owner.json").write_text(json.dumps(owner), encoding="utf-8")
+
+    with pytest.raises(ModelVersionBusyError) as refused:
+        registry.activate(old)
+
+    assert str(lock) in str(refused.value)
+    assert ("12-30 17:45 開始" in str(refused.value)) is (owner is not None)
+    assert yaml.safe_load((target / "config.yaml").read_text(encoding="utf-8")) == current
+    assert (lock / "owner.json").is_file() is (owner is not None)
 
 
 def test_registry_marks_missing_current_artifact(tmp_path: Path) -> None:

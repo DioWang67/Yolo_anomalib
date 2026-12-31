@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib
 import logging
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -114,6 +113,7 @@ from app.gui.retraining_flow_page import (  # noqa: E402
     RetrainingFlowSources,
 )
 from app.gui.theme import apply_application_theme  # noqa: E402
+from app.gui.training_launcher import LaunchedWorker  # noqa: E402
 from app.gui.training_workbench import TrainingWorkbench  # noqa: E402
 from app.gui.utils import load_image_with_retry  # noqa: E402
 from app.gui.view_builder import (  # noqa: E402
@@ -1061,7 +1061,7 @@ class DetectionSystemGUI(
         )
         QTimer.singleShot(0, page.back_button.setFocus)
 
-    def _launch_training_workbench(self) -> subprocess.Popen[str]:
+    def _launch_training_workbench(self) -> LaunchedWorker:
         """Start the training project's full GUI as its own process.
 
         This is the engineering tool (annotation, config, color baseline),

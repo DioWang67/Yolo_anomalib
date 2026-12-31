@@ -72,13 +72,13 @@ def test_worker_starts_without_a_console_window(
     assert captured["creationflags"] == CREATE_NO_WINDOW
 
 
-def test_worker_is_attached_so_output_can_be_read(
+def test_worker_output_is_kept_without_a_pipe(
     training_root: Path, handoff: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Output must come back through a pipe rather than being detached.
+    """Output is kept beside the job, and never through a pipe.
 
-    A detached worker reported a failure to start as nothing happening, which
-    is what made a broken retrain look like an ignored button press.
+    A pipe stops the worker when nobody reads it. What it does then is tested
+    with real processes in ``test_training_output_log``.
     """
     captured: dict[str, object] = {}
 
@@ -98,7 +98,7 @@ def test_worker_is_attached_so_output_can_be_read(
 
     launch_retraining_worker(training_root=training_root, handoff_path=handoff)
 
-    assert captured["stdout"] is subprocess.PIPE
+    assert Path(captured["stdout"].name) == handoff.with_name("worker.log")
     assert captured["stderr"] is subprocess.STDOUT
     # stdin is closed rather than inherited: a headless worker that blocks on
     # a prompt would hang with nowhere to show the prompt.
@@ -179,7 +179,7 @@ def test_start_failure_is_raised_not_swallowed(
 
 
 def test_workbench_opens_with_no_job_preselected(
-    training_root: Path, monkeypatch: pytest.MonkeyPatch
+    training_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The full training tool launches windowed, with ``--open``.
 
@@ -206,15 +206,16 @@ def test_workbench_opens_with_no_job_preselected(
 
     monkeypatch.setattr(subprocess, "Popen", _popen)
 
-    launch_training_workbench(training_root=training_root)
+    worker = launch_training_workbench(training_root=training_root, log_dir=tmp_path / "logs")
 
     assert captured["args"] == [str(training_root / LAUNCHER_NAME), "--open"]
     # Read as UTF-8 here, so written as UTF-8 there; else Chinese is garbled.
-    assert captured["encoding"] == "utf-8"
     assert captured["env"]["PYTHONIOENCODING"] == "utf-8"
     assert captured["env"].items() >= {**os.environ, "PYTHONIOENCODING": "utf-8"}.items()
     assert captured["creationflags"] == CREATE_NO_WINDOW
-    assert captured["stdout"] is subprocess.PIPE
+    # A file: the tool must not stop when this program closes.
+    assert worker.log_path.parent == tmp_path / "logs"
+    assert captured["stdout"].name == str(worker.log_path)
     assert captured["stderr"] is subprocess.STDOUT
     assert captured["stdin"] is subprocess.DEVNULL
 
@@ -224,8 +225,25 @@ def test_workbench_missing_launcher_is_reported(tmp_path: Path) -> None:
         launch_training_workbench(training_root=tmp_path / "absent")
 
 
+def test_workbench_output_defaults_to_the_station_logs(
+    training_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    import core.station_data
+
+    logs = tmp_path / "station" / "logs"
+    monkeypatch.setattr(core.station_data, "load_station_data_paths", lambda: SimpleNamespace(logs=logs))
+    monkeypatch.setattr(subprocess, "Popen", lambda args, **kwargs: SimpleNamespace(pid=1))
+
+    worker = launch_training_workbench(training_root=training_root)
+
+    assert worker.log_path.parent == logs
+    assert worker.log_path.is_file()
+
+
 def test_workbench_start_failure_is_raised_not_swallowed(
-    training_root: Path, monkeypatch: pytest.MonkeyPatch
+    training_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def _refuse(args, **kwargs):
         raise OSError("no such interpreter")
@@ -233,4 +251,4 @@ def test_workbench_start_failure_is_raised_not_swallowed(
     monkeypatch.setattr(subprocess, "Popen", _refuse)
 
     with pytest.raises(TrainingLaunchError, match="Failed to start training tool"):
-        launch_training_workbench(training_root=training_root)
+        launch_training_workbench(training_root=training_root, log_dir=tmp_path)
