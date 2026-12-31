@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.8.4] - 2026-12-31
+
+PATCH on 2.8.3, cut the day #138 merged. Retraining no longer depends on the
+inspection program staying open. Can be updated with or without Yolo11_auto_train
+0.10.2, which clears the lock of a deployment that was killed. The inspection itself
+is unchanged.
+
 ### Fixed
 - Retraining no longer stops without a word when nobody reads its output. The output
   came back through a pipe that the progress page read. Opening that page again,
@@ -22,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - When a version switch or a settings edit meets the deployment lock, the message is in
   Chinese and says since when the deployment runs, what to do if none is running, and
-  where the lock is. Training writes the start time from its next version on; without
+  where the lock is. Training writes the start time from 0.10.2 on; without
   it the message says that the model is being deployed or switched.
 
 ## [2.8.3] - 2026-12-30
