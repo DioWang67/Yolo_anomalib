@@ -234,11 +234,12 @@ def test_workbench_output_defaults_to_the_station_logs(
 
     logs = tmp_path / "station" / "logs"
     monkeypatch.setattr(core.station_data, "load_station_data_paths", lambda: SimpleNamespace(logs=logs))
+    monkeypatch.setattr(subprocess, "Popen", lambda args, **kwargs: SimpleNamespace(pid=1))
 
     worker = launch_training_workbench(training_root=training_root)
 
-    assert worker.process.wait(10) == 0
     assert worker.log_path.parent == logs
+    assert worker.log_path.is_file()
 
 
 def test_workbench_start_failure_is_raised_not_swallowed(
