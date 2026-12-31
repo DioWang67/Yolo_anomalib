@@ -15,7 +15,9 @@ pytestmark = pytest.mark.gui
 
 import app.gui.new_model_page as page_module  # noqa: E402
 from app.gui.model_update_status_dialog import load_model_update_jobs  # noqa: E402
+from _fake_training import FakeTraining  # noqa: E402
 from app.gui.new_model_page import NewModelPage, NewModelSources  # noqa: E402
+from app.gui.training_launcher import LaunchedWorker, launch_retraining_worker  # noqa: E402
 from core.services.new_model_job import MIN_LABELLED_IMAGES, station_calibration  # noqa: E402
 from core.services.station_capture import (  # noqa: E402
     BrightnessTarget,
@@ -28,6 +30,9 @@ CABLE1_CLASSES = ("Black", "Green", "Orange", "Red", "Yellow")
 
 class FakeProcess:
     stdout = None  # nothing to drain: the test reports the close itself
+
+    def poll(self):
+        return None  # still running
 
 
 @pytest.fixture
@@ -43,7 +48,7 @@ def sources(tmp_path):
         list_scopes=lambda: [("Cable1", "A"), ("LED", "B")],
         class_names_for=lambda product, area: CABLE1_CLASSES if product == "Cable1" else (),
         launch_labelimg=lambda request: launched["labelimg"].append(request) or FakeProcess(),
-        launch_training=lambda handoff: launched["training"].append(handoff) or FakeProcess(),
+        launch_training=lambda handoff: launched["training"].append(handoff) or LaunchedWorker(FakeProcess(), Path(handoff).with_name("worker.log")),
     )
     built.launched = launched
     return built
@@ -678,13 +683,8 @@ def test_the_form_is_cleared_after_submitting(page, tmp_path, monkeypatch):
 def test_the_training_workers_output_is_kept_beside_the_job(page, sources, tmp_path, monkeypatch, qtbot):
     """A native crash leaves no traceback; the worker's own output is the record."""
 
-    class TalkingProcess:
-        stdout = iter(["Epoch 1/20\n", "segfault?\n"])
-
-        def wait(self):
-            return 3221225477
-
-    sources.launch_training = lambda handoff: TalkingProcess()
+    training = FakeTraining(tmp_path / "training", "print('Epoch 1/20')\nprint('segfault?')\nraise SystemExit(5)\n")
+    sources.launch_training = lambda handoff: launch_retraining_worker(training_root=training.root, handoff_path=handoff)
     job = _submit(page, tmp_path, monkeypatch, new_product=True)
     log = job.job_dir / "worker.log"
 

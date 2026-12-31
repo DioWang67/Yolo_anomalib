@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Event
 
@@ -61,7 +63,7 @@ def test_update_model_config_fails_closed_when_deploy_lock_exists(tmp_path):
     config_path.write_text(original, encoding="utf-8")
     (tmp_path / ".deploy.lock").mkdir()
 
-    with pytest.raises(ModelConfigEditError, match="deployment is in progress"):
+    with pytest.raises(ModelConfigEditError, match="模型正在部署"):
         update_model_config(
             config_path,
             {"weights": "new.pt"},
@@ -72,6 +74,54 @@ def test_update_model_config_fails_closed_when_deploy_lock_exists(tmp_path):
     assert config_path.read_text(encoding="utf-8") == original
     assert not config_path.with_suffix(".yaml.bak").exists()
     assert (tmp_path / ".deploy.lock").is_dir()
+
+
+def _locked_since(folder: Path, created_at: object) -> Path:
+    """The lock as the training side leaves it now."""
+    lock = folder / ".deploy.lock"
+    lock.mkdir()
+    (lock / "owner.json").write_text(json.dumps({"pid": 1234, "created_at": created_at}), encoding="utf-8")
+    return lock
+
+
+@pytest.mark.parametrize(
+    ("days_ago", "shown"), [(0, "09:12"), (1, "{day:%m-%d} 09:12")], ids=["today", "yesterday"]
+)
+def test_a_running_deployment_is_named_with_its_start(tmp_path, days_ago, shown):
+    day = datetime.now().astimezone() - timedelta(days=days_ago)
+    lock = _locked_since(tmp_path, day.replace(hour=9, minute=12).isoformat())
+
+    assert model_config_editor.describe_deploy_lock(lock) == (
+        f"模型正在部署（{shown.format(day=day)} 開始），請稍後再試。\n"
+        f"如果確定沒有部署在進行，請重新部署一次，或請工程師刪除：\n{lock}"
+    )
+
+
+@pytest.mark.parametrize("record", [None, "", "{", "[]", '{"created_at": null}', '{"created_at": "soon"}', "\xff"])
+def test_a_lock_without_a_readable_owner_does_not_promise_that_it_clears_itself(tmp_path, record):
+    """Deploying again would only time out: such a lock is never cleared automatically."""
+    lock = tmp_path / ".deploy.lock"
+    lock.mkdir()
+    if record is not None:
+        (lock / "owner.json").write_bytes(record.encode("latin-1"))
+
+    assert model_config_editor.describe_deploy_lock(lock) == (
+        f"模型正在部署或被其他人切換，請稍後再試。\n如果確定沒有人在使用，請工程師刪除：\n{lock}"
+    )
+
+
+def test_a_lock_from_the_new_training_side_still_blocks_an_edit(tmp_path):
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text("weights: old.pt\n", encoding="utf-8")
+    lock = _locked_since(tmp_path, datetime.now().astimezone().isoformat())
+    before = (lock / "owner.json").read_bytes()
+
+    with pytest.raises(ModelConfigEditError) as refused:
+        update_model_config(config_path, {"weights": "new.pt"}, product="PCBA1", area="A")
+
+    assert str(refused.value) == model_config_editor.describe_deploy_lock(lock)
+    assert config_path.read_text(encoding="utf-8") == "weights: old.pt\n"
+    assert (lock / "owner.json").read_bytes() == before
 
 
 def test_update_model_config_holds_deploy_lock_through_atomic_publish(
@@ -149,7 +199,7 @@ def test_update_model_config_holds_deploy_lock_before_read(
         )
         try:
             assert read_started.wait(timeout=5)
-            with pytest.raises(ModelConfigEditError, match="deployment is in progress"):
+            with pytest.raises(ModelConfigEditError, match="模型正在部署"):
                 update_model_config(
                     config_path,
                     {"weights": "stale-second.pt"},

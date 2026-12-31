@@ -33,29 +33,6 @@ class _StubProcess:
         return 0
 
 
-class _StubOutputReader:
-    """Swallow the pipe-draining thread; these tests assert the launch only."""
-
-    def __init__(self, process) -> None:
-        self.process = process
-
-    class _Signal:
-        def connect(self, _slot) -> None:
-            return None
-
-    line_ready = _Signal()
-    finished_with_code = _Signal()
-
-    def start(self) -> None:
-        return None
-
-    def isRunning(self) -> bool:
-        return False
-
-    def requestInterruption(self) -> None:
-        return None
-
-
 def _record_launch(sink: list[tuple[Path, Path]]):
     """Return a ``launch_retraining_worker`` double that records its target."""
 
@@ -342,10 +319,7 @@ def test_retry_starts_retraining_in_background(tmp_path: Path, qtbot, monkeypatc
         "app.gui.model_update_status_dialog.launch_retraining_worker",
         _record_launch(launches),
     )
-    monkeypatch.setattr(
-        "app.gui.model_update_status_dialog.WorkerOutputReader",
-        _StubOutputReader,
-    )
+    monkeypatch.setattr("app.gui.model_update_status_dialog.watch_worker", lambda worker: None)
     dialog = ModelUpdateStatusDialog(data_root=data_root, language="zh_TW")
     qtbot.addWidget(dialog)
 
@@ -376,10 +350,7 @@ def test_waiting_annotation_hides_orchestrator_and_opens_annotation_tool(
         "app.gui.model_update_status_dialog.launch_retraining_worker",
         _record_launch(launches),
     )
-    monkeypatch.setattr(
-        "app.gui.model_update_status_dialog.WorkerOutputReader",
-        _StubOutputReader,
-    )
+    monkeypatch.setattr("app.gui.model_update_status_dialog.watch_worker", lambda worker: None)
     dialog = ModelUpdateStatusDialog(data_root=data_root, language="zh_TW")
     qtbot.addWidget(dialog)
 
@@ -754,9 +725,7 @@ def paused_job(tmp_path, qtbot, monkeypatch):
         "app.gui.model_update_status_dialog.launch_retraining_worker",
         _record_launch(launches),
     )
-    monkeypatch.setattr(
-        "app.gui.model_update_status_dialog.WorkerOutputReader", _StubOutputReader
-    )
+    monkeypatch.setattr("app.gui.model_update_status_dialog.watch_worker", lambda worker: None)
     dialog = ModelUpdateStatusDialog(data_root=data_root, language="zh_TW")
     qtbot.addWidget(dialog)
     return dialog, data_root, launches

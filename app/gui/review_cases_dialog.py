@@ -74,8 +74,8 @@ from app.gui.training_batch_dialog import (
 )
 from app.gui.training_launcher import (
     TrainingLaunchError,
-    WorkerOutputReader,
     launch_retraining_worker,
+    watch_worker,
 )
 from core.retraining_options import POSITION_MODE_YOLO_ONLY, RetrainingOptions
 from core.services.inspection_repository import InspectionRepository
@@ -952,7 +952,6 @@ class ReviewCasesDialog(QDialog):
         self.result_root = Path(result_root)
         self.manifest_path = _target_manifest_path(Path(manifest_path), product=product, area=area)
         self.training_data_dir = Path(training_data_dir)
-        self._training_worker_readers: list[WorkerOutputReader] = []
         self.inference_models_dir = inference_paths.models_dir
         self.inference_station_data_dir = inference_paths.station_data_dir
         self.inference_project_root = inference_paths.project_root
@@ -4730,24 +4729,6 @@ class ReviewCasesDialog(QDialog):
                 pass
         return path
 
-    def _retain_training_worker(self, process) -> None:
-        """Drain the worker's output so it cannot block, and hold the reader.
-
-        An unread pipe stops the child once its buffer fills, and a running
-        ``QThread`` that goes out of scope takes the interpreter with it.
-        The process itself is left running: it is the retraining, and it
-        outlives this dialog by design.
-        """
-        reader = WorkerOutputReader(process)
-        reader.line_ready.connect(
-            lambda line: logger.info("[retraining] %s", line)
-        )
-        reader.finished_with_code.connect(
-            lambda code: logger.info("Retraining worker exited with %s", code)
-        )
-        self._training_worker_readers.append(reader)
-        reader.start()
-
     def _start_training_center(
         self,
         handoff_path: Path,
@@ -4763,7 +4744,7 @@ class ReviewCasesDialog(QDialog):
         """
         training_root = self.training_data_dir.parent
         try:
-            process = launch_retraining_worker(
+            worker = launch_retraining_worker(
                 training_root=training_root,
                 handoff_path=handoff_path,
             )
@@ -4784,13 +4765,13 @@ class ReviewCasesDialog(QDialog):
                     error=str(exc),
                 )
             return False
-        self._retain_training_worker(process)
+        watch_worker(worker)
         if status_path:
             update_operator_job_status(
                 status_path,
                 state=initial_state,
                 message="模型更新中心已啟動",
-                training_process_id=process.pid,
+                training_process_id=worker.process.pid,
                 training_process_host=socket.gethostname(),
             )
         return True

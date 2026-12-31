@@ -215,41 +215,16 @@ def test_submitted_training_starts_orchestrator_in_background(
     qtbot.addWidget(dialog)
     launches = []
 
-    class _StubProcess:
-        pid = 1234
-        stdout = None
-
-        def wait(self) -> int:
-            return 0
-
     def _launch(*, training_root, handoff_path):
         launches.append((Path(training_root), Path(handoff_path)))
-        return _StubProcess()
 
     monkeypatch.setattr(
         "app.gui.review_cases_dialog.launch_retraining_worker",
         _launch,
     )
-    class _StubOutputReader:
-        """Swallow the pipe-draining thread; this test asserts the launch."""
-
-        class _Signal:
-            def connect(self, _slot) -> None:
-                return None
-
-        line_ready = _Signal()
-        finished_with_code = _Signal()
-
-        def __init__(self, process) -> None:
-            self.process = process
-
-        def start(self) -> None:
-            return None
-
-    monkeypatch.setattr(
-        "app.gui.review_cases_dialog.WorkerOutputReader",
-        _StubOutputReader,
-    )
+    # What the worker does afterwards is tested with a real one, in
+    # tests/gui/test_training_survives_the_page.py.
+    monkeypatch.setattr("app.gui.review_cases_dialog.watch_worker", lambda worker: None)
 
     assert dialog._start_training_center(handoff) is True
     assert launches == [(tmp_path, handoff)]

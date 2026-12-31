@@ -305,7 +305,7 @@ Yolo11_auto_train 的 deploy 以 `python -m app.acceptance.headless` 呼叫它�
 | --- | --- | --- |
 | 單一飛行推論鎖 `_inference_lock` | `DetectionSystem` | 同時只允許一次推論；忙碌時回傳 ERROR |
 | 模型快取鎖、activation lock | `ModelManager` | 引擎快取與安全替換 |
-| `.deploy.lock/` 目錄鎖 | `models/P/A/<type>/` | 模型版本切換、設定編輯；**與 Yolo11_auto_train 的 deploy 共用** |
+| `.deploy.lock/` 目錄鎖 | `models/P/A/<type>/` | 模型版本切換、設定編輯；**與 Yolo11_auto_train 的 deploy 共用**。訓練端會在裡面寫 `owner.json`，主人已不在時自動清掉；沒有這個檔的鎖不會自動清 |
 | `deployment-publication.lock` | `.color_revisions/locks/` | 顏色修訂發布；與訓練端 deploy 共用 |
 | 檢測版本 store 鎖 | `inspection_release_store` | 每個 scope 一把 + 跨行程鎖 |
 | handoff `export.lock` | `<training_data>/.operator_handoff/` | 序列化補訓交接的匯出 |
@@ -318,7 +318,7 @@ Yolo11_auto_train 的 deploy 以 `python -m app.acceptance.headless` 呼叫它�
 - `QThreadPool` 負責影像解碼（`async_image_service`）；
 - 融合推論使用 2 執行緒的 executor；
 - 另有 Excel、影像佇列、公司同步、資料維護等背景執行緒；
-- 補訓以無視窗的**子行程**執行（`training_launcher`）。
+- 補訓以無視窗的**子行程**執行（`training_launcher`），輸出由它自己寫進 `worker.log`，不需要檢測程式一直開著。
 
 影像快取：
 

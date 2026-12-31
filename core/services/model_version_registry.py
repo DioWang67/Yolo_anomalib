@@ -13,6 +13,7 @@ from typing import Any
 
 import yaml
 
+from core.services.model_config_editor import describe_deploy_lock
 from core.version_utils import parse_model_version, version_to_string
 
 SUPPORTED_WEIGHT_SUFFIXES = {
@@ -741,9 +742,7 @@ class ModelVersionRegistry:
                 return lock_dir
             except FileExistsError:
                 if time.monotonic() >= deadline:
-                    raise ModelVersionBusyError(
-                        "模型正在訓練部署或被其他人切換，請稍後再試。"
-                    ) from None
+                    raise ModelVersionBusyError(describe_deploy_lock(lock_dir)) from None
                 time.sleep(0.1)
 
     @staticmethod

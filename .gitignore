@@ -155,5 +155,6 @@ review_manifest.*
 # belongs to the station artifact store, not source control.
 models/**/deployment_manifest.yaml
 models/**/activation_history.yaml
+models/**/.deploy.clearing
 models/**/versions/
 models/**/weights/*.manifest.yaml

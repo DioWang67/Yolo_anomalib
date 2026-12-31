@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Retraining no longer stops without a word when nobody reads its output. The output
+  came back through a pipe that the progress page read. Opening that page again,
+  switching the language or closing its window took the reader away, and training
+  stopped once the pipe was full, while the page still said it was running. Closing the
+  inspection program ended the job with `[Errno 22] Invalid argument`. The output now
+  goes straight to `worker.log` in the job's folder, for a first start, a resumed job
+  and a new model alike. A resumed job is added below the earlier run.
+- The training tool opened from the engineering console no longer depends on the
+  inspection program either. Its output is `training_tool_<date>_<time>.log` in the
+  station's logs. The button and the reason it shows after a failed start are unchanged.
+
+### Changed
+- When a version switch or a settings edit meets the deployment lock, the message is in
+  Chinese and says since when the deployment runs, what to do if none is running, and
+  where the lock is. Training writes the start time from its next version on; without
+  it the message says that the model is being deployed or switched.
+
 ## [2.8.3] - 2026-12-30
 
 PATCH on 2.8.2, cut the day #136 merged. The deployment gate of a retrain judges
